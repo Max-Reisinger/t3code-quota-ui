@@ -2,25 +2,36 @@
 
 <img src="assets/icon.svg" width="68" height="68" alt="T3 Code Quota UI" />
 
-# T3 Code Quota UI · 界面与多账号配额增强版 `v1.4.0`
+# T3 Code Quota UI · 界面与多账号配额增强版 `v1.4.9`
 
-**一行命令，为 macOS 版 [T3 Code](https://github.com/pingdotgg/t3code) 注入「1:1 原版 V18 流体写实星舰滑块（离屏精灵预烘焙 + 50×44 液态玻璃透镜 + 2秒自动休眠）+ Composer V9 磁吸弹簧会话统计 + 内置预览图钉批注与截图联动 + macOS 磁盘缓存先预览再清理中心 + 双 Antigravity 20x 物理隔离 + `¥ CNY / $ USD` 与 `中 / EN` 实时切换」**
+**一行命令，为 macOS 版 [T3 Code (`0.1.13+`)](https://github.com/pingdotgg/t3code) 注入「多厂商同屏实时配额（右侧栏 20 格 LED 燃料矩阵 + 底部精简状态条同时展示 Gemini & Codex 等所有已连接提供方）+ Antigravity / Gemini 实时配额轮询恢复 + V18 流体写实星舰滑块 + 内置预览图钉批注 + macOS 磁盘缓存清理中心 + 双 Antigravity 物理隔离 + `¥ CNY / $ USD` 与 `中 / EN` 实时切换」**
 
-*One-command macOS UI & multi-account quota enhancement pack for T3 Code — porting T3 Stardust's original MIT V18 Starship Fluid Slider & Composer V9 CSS 1:1 (zero telemetry), plus Preview Pin Annotations, macOS Disk Cache Preview & Cleanup Center, multi-account Antigravity file isolation, `¥ CNY / $ USD`, and live `中 / EN` switching.*
+*One-command macOS UI & multi-account quota enhancement pack for T3 Code (`0.1.13+`) — simultaneous multi-provider quota display (Gemini + Codex, etc.) in both right sidebar 20-cell LED matrix & bottom telemetry strip, restored Antigravity/Gemini live quota polling, V18 Starship Fluid Effort Slider, Preview Pin Annotations, macOS Disk Cache Cleanup Center, multi-account Antigravity file isolation, `¥ CNY / $ USD`, and live `中 / EN` switching (zero telemetry).*
 
-[![Release: v1.4.0](https://img.shields.io/badge/Release-v1.4.0-f43f5e.svg)](https://github.com/Leobai03/t3code-quota-ui/releases/tag/v1.4.0)
+[![Release: v1.4.9](https://img.shields.io/badge/Release-v1.4.9-f43f5e.svg)](https://github.com/Max-Reisinger/t3code-quota-ui)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
 [![Platform: macOS](https://img.shields.io/badge/Platform-macOS%20(Apple%20Silicon%20%26%20Intel)-38bdf8.svg)](#一键安装--quick-install)
 [![Upstream: pingdotgg/t3code](https://img.shields.io/badge/Upstream-pingdotgg%2Ft3code-8b5cf6.svg)](https://github.com/pingdotgg/t3code)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(Uses%20Bundled%20Runtime)-f59e0b.svg)](#一键安装--quick-install)
 
-[**v1.2.0 新特性**](#v120-重磅升级) · [**核心亮点**](#核心亮点) · [**一键安装**](#一键安装--quick-install) · [**English Guide**](#english-documentation) · [**致谢与协议**](#上游项目致谢与开源协议--credits--license)
+[**v1.4.9 新特性**](#v149-更新亮点t3-code-0113-全适配与多厂商同屏精简版) · [**核心亮点**](#核心亮点) · [**一键安装**](#一键安装--quick-install) · [**English Guide**](#english-documentation) · [**致谢与协议**](#上游项目致谢与开源协议--credits--license)
 
 </div>
 
 ---
 
-## `v1.4.0` 重磅升级（1:1 移植原版 V18 流体星舰滑块 + Composer V9 + 预览图钉批注 + 磁盘缓存清理，严格 0 遥测）
+## `v1.4.9` 更新亮点（T3 Code `0.1.13+` 全适配与多厂商同屏精简版）
+
+1. **全面适配 T3 Code `0.1.13+`**：
+   - 恢复 `0.1.13` 移除的 Antigravity / Gemini 实时配额拉取（支持 `runtimeLayer` 实时快照透传与退出登录竞态保护），无需切来切去或重启等待。
+   - 适配 `0.1.13` 新版 React Compiler 缓存机制（`publishComposerLive` 实时同步）与原生单组件 Tooltip、原生语言同步及右侧栏默认开启（同时保留原生手动开关能力）。
+2. **多厂商配额同屏显示（Gemini + Codex 等不再随模型切换隐藏）**：
+   - **右侧栏**：同时渲染所有已连接提供方的 20 格 LED 燃料矩阵与重置倒计时（当前会话提供方置顶，其余提供方紧随其后），上方保留「上下文缓存拆解 + 一键压缩」。
+   - **底部状态条**：左侧展示上下文进度条与占比，右侧并排展示所有提供方紧凑圆弧配额；纯静态展示，无多余顶栏胶囊与误触弹窗，界面更清爽。
+3. **精简维护 & 远程校验**：
+   - 清理约 900 行废弃弹窗、旧版 `0.1.9`–`0.1.12` 兼容分支与冗余样式，安装器 14/14 钩子 100% 命中，附带 `checksums.sha256` 完整性校验。
+
+### `v1.4.x` / `v1.1.x` 既有特性（完整保留）
 
 严格遵循 MIT 协议，直接 1:1 移植社区开源项目 **[T3 Stardust (`zds-xiaoxin/xiaoxin-t3code`)](https://github.com/zds-xiaoxin/xiaoxin-t3code)** 原版 `cosmicSliderScenes.ts`、`CosmicEffortSlider.tsx` 与 `composerV9.css` 核心实现（**严格 0 遥测上报**，完整保留 `v1.1.3` 双 Antigravity 物理隔离与 `v1.2.x` 全部配额护城河）：
 
@@ -89,17 +100,17 @@
 打开 macOS **终端（Terminal）**，粘贴以下一行命令回车：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/main/install.sh | bash
 ```
 
 安装完成后，按 **`Cmd + Q`** 完全退出 T3 Code 再重新打开即可生效！（进入「用量与配额」后即可随时在顶部免重启切换 `¥ CNY / $ USD` 与 `中 / EN`）：
 
 ```bash
 # 安装并自动重启 T3 Code
-curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/install.sh | bash -s -- --relaunch
+curl -fsSL https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/main/install.sh | bash -s -- --relaunch
 
 # 若希望首次启动默认使用英文界面（进入页面后仍可随时点 [中 | EN] 切换）：
-curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/install.sh | bash -s -- --lang en
+curl -fsSL https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/main/install.sh | bash -s -- --lang en
 ```
 
 ### 方式二：从源码编译完整遥测独立版（`--build-full`）
@@ -107,7 +118,7 @@ curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/insta
 如果你目前只装了官方原版，还想完整体验**「底部腕表圆弧遥测条 + 消息右下角 TTFT 吞吐浮窗 + 右侧栏 20 格 LED 燃料矩阵」**，且本机已安装 `git`、`node`、`pnpm`，可一键拉取上游遥测分支并打入本仓库全部增强补丁，在本地编译出独立的 `/Applications/t3 (Beta).app`（与原版共享 `~/.t3` 全部聊天记录）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/install.sh | bash -s -- --build-full
+curl -fsSL https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/main/install.sh | bash -s -- --build-full
 ```
 
 ---
@@ -117,7 +128,7 @@ curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/insta
 安装脚本在首次修改前，会将原始 `app.asar` 与 `Info.plist` 完整备份至 `~/.t3/quota-ui-backups/`。随时执行以下命令即可 **1 秒字节级还原**回修改前状态：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/uninstall.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/main/uninstall.sh | bash
 ```
 
 ---
@@ -138,9 +149,13 @@ curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/unins
 t3code-quota-ui/
 ├── install.sh                       # macOS 一键安装脚本（支持零依赖 3 秒补丁 & --build-full 源码构建）
 ├── uninstall.sh                     # macOS 一键无损还原脚本（基于 ~/.t3/quota-ui-backups 快照回滚）
+├── checksums.sha256                 # 远程安装脚本与资源 SHA-256 完整性校验清单
 ├── scripts/
-│   ├── patch-asar.mjs               # 纯 Node 标准库实现的跨版本 ASAR 补丁器（含 ¥/$ 汇率切换与中英双语引擎）
-│   └── apply-source-patches.mjs     # 面向源码编译用户的自包含 TypeScript 源码补丁脚本
+│   ├── patch-asar.mjs               # 纯 Node 标准库实现的 ASAR 补丁器（适配 T3 Code 0.1.13+）
+│   ├── apply-source-patches.mjs     # 面向源码编译用户的自包含 TypeScript 源码补丁脚本
+│   └── stardust/
+│       ├── v18-starship-scenes.js   # V18 流体写实星舰推理强度滑块渲染引擎
+│       └── v9-stardust.css          # 精简版 V9 / 遥测面板 / 右侧栏样式表
 ├── assets/                          # 矢量界面预览图与图标资源
 └── LICENSE                          # MIT 开源协议与上游版权声明
 ```
@@ -173,13 +188,13 @@ Inspired by [T3 Stardust (`zds-xiaoxin/xiaoxin-t3code`)](https://github.com/zds-
 
 ```bash
 # Install with Chinese (zh-CN) default UI (can toggle to EN anytime in toolbar):
-curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/main/install.sh | bash
 
 # Install with English (EN) default UI (can toggle to 中 anytime in toolbar):
-curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/install.sh | bash -s -- --lang en
+curl -fsSL https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/main/install.sh | bash -s -- --lang en
 
 # Restore original unpatched T3 Code anytime:
-curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/uninstall.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/main/uninstall.sh | bash
 ```
 
 ---
@@ -216,6 +231,7 @@ curl -fsSL https://raw.githubusercontent.com/Leobai03/t3code-quota-ui/main/unins
 
 本项目基于 **MIT License** 开源发布，谨向以下优秀的上游开源项目与作者致谢：
 
+- **[Leobai03/t3code-quota-ui](https://github.com/Leobai03/t3code-quota-ui)** — 本项目最初的上游配额增强补丁仓（MIT License）。
 - **[pingdotgg/t3code](https://github.com/pingdotgg/t3code)** — 由 Theo Browne 与 Ping Labs（T3 Tools Inc.）打造的官方开源客户端与多代理编排底座（[MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE)）。
 - **[nanami-0713/t3code](https://github.com/nanami-0713/t3code)** (`feat/restrained-telemetry-ui`) — 提供了极具美感的克制派底部遥测状态条、Context 分段卡片与 20 格配额燃料矩阵设计灵感与开源分支（MIT License）。
 - **[T3 Stardust (`zds-xiaoxin/xiaoxin-t3code`)](https://github.com/zds-xiaoxin/xiaoxin-t3code)** — `v1.2.0` 新增的「顶栏常驻额度胶囊（Topbar Quota Pills）」「模型选择器内嵌剩余额度（Model Picker Quota Badges）」「额度燃尽预测（Burn-rate Forecast）」三项高频交互设计灵感均致谢于该项目（MIT License）。

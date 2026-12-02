@@ -167,65 +167,7 @@ export function buildInjectedAssets(defaultLang = "zh") {
 .t3-usage-xaxis {
   padding-left: 4.75rem !important;
 }
-/* v1.2.1: Topbar Quota Pills (zero-overlap safe inset), Vivid Model Picker Badges, Full-width Burn-rate Forecast & Draggable Starship Reasoning Effort Slider */
-.t3-topbar-quota-strip {
-  -webkit-app-region: no-drag;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.25rem;
-  margin-left: 0.5rem;
-  margin-right: 128px;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: calc(100% - 260px);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.t3-topbar-quota-strip::-webkit-scrollbar {
-  display: none;
-}
-.t3-topbar-pill {
-  -webkit-app-region: no-drag;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.24rem;
-  height: 1.35rem;
-  padding: 0 0.42rem;
-  border-radius: 9999px;
-  border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
-  background: color-mix(in oklab, var(--muted) 56%, transparent);
-  color: var(--foreground);
-  font-size: 10.5px;
-  line-height: 1;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-.t3-topbar-pill:hover {
-  background: color-mix(in oklab, var(--muted) 92%, transparent);
-  border-color: color-mix(in oklab, var(--foreground) 28%, var(--border));
-}
-.t3-topbar-pill-dot {
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 9999px;
-  flex-shrink: 0;
-}
-.t3-topbar-pill-name {
-  opacity: 0.82;
-  font-weight: 600;
-}
-.t3-topbar-pill-pct {
-  font-weight: 700;
-}
-.t3-topbar-pill-reset {
-  opacity: 0.62;
-  font-size: 9.5px;
-}
+/* v1.2.1: Vivid Model Picker Badges, Full-width Burn-rate Forecast & Draggable Starship Reasoning Effort Slider */
 .t3-q-ok {
   color: #10b981;
 }
@@ -234,15 +176,6 @@ export function buildInjectedAssets(defaultLang = "zh") {
 }
 .t3-q-danger {
   color: #ef4444;
-}
-.t3-q-dot-ok {
-  background: #10b981;
-}
-.t3-q-dot-warn {
-  background: #f59e0b;
-}
-.t3-q-dot-danger {
-  background: #ef4444;
 }
 .t3-mp-quota-badge {
   display: inline-flex;
@@ -336,16 +269,6 @@ export function buildInjectedAssets(defaultLang = "zh") {
   border-color: color-mix(in oklab, var(--border) 70%, transparent);
 }
 ${__STARDUST_V9_CSS}
-@media (max-width: 960px) {
-  .t3-topbar-pill-reset {
-    display: none;
-  }
-}
-@media (max-width: 720px) {
-  .t3-topbar-quota-strip {
-    display: none;
-  }
-}
 `;
 
   const runtimeJsText = `(function(){
@@ -728,197 +651,11 @@ ${__STARDUST_V9_CSS}
     };
   }
 
-  function buildTopbarPills(providers, nowInput) {
-    if (!Array.isArray(providers) || providers.length === 0) return [];
-    const now = Number.isFinite(nowInput) ? nowInput : Date.now();
-    const active = providers.filter((p) => p && extractWindows(p).length > 0);
-    if (active.length === 0) return [];
-    const driverTotals = {};
-    const driverSeen = {};
-    for (const p of active) {
-      const dk = String(p.driverKind || p.driver || p.provider || "other");
-      driverTotals[dk] = (driverTotals[dk] || 0) + 1;
-    }
-    const pills = [];
-    for (const p of active) {
-      const dk = String(p.driverKind || p.driver || p.provider || "other");
-      driverSeen[dk] = (driverSeen[dk] || 0) + 1;
-      const idx = driverSeen[dk];
-      const total = driverTotals[dk];
-      let base = dk;
-      if (/antigravity/i.test(dk)) base = "AG";
-      else if (/claude/i.test(dk)) base = "Claude";
-      else if (/codex|openai/i.test(dk)) base = "Codex";
-      else if (/cursor/i.test(dk)) base = "Cursor";
-      else if (/grok|xai/i.test(dk)) base = "Grok";
-      else if (/gemini/i.test(dk)) base = "Gemini";
-      else base = String(p.displayName || dk).split(/\\s+/)[0].slice(0, 8);
-      const shortLabel = total > 1 ? base + idx : base;
-      const q = getProviderQuota(p, null, now);
-      if (!q) continue;
-      const rawWins = extractWindows(p);
-      const winList = rawWins.map((w) => {
-        const r = Math.max(0, Math.min(100, Math.round(100 - w.usedPercent)));
-        const wRemMs = w.resetsAt ? Date.parse(w.resetsAt) - now : NaN;
-        const fc = computeBurnForecast(w, now);
-        return {
-          id: w.id || w.label || w.kind || "",
-          label: translateWindowLabel(w.label || w.kind || w.id || ""),
-          remaining: r,
-          tone: toneForRemaining(r),
-          resetText: Number.isFinite(wRemMs) && wRemMs > 0 ? fmtDurLong(wRemMs) : "",
-          forecast: fc ? fc.text : "",
-          forecastTone: fc ? fc.tone : "muted"
-        };
-      });
-      pills.push({
-        id: p.instanceId || p.id || (dk + ":" + idx),
-        shortLabel,
-        displayName: p.displayName || shortLabel,
-        driverKind: dk,
-        remaining: q.remaining,
-        tone: q.tone,
-        resetShort: q.resetShort,
-        tooltip: q.tooltip,
-        windows: winList
-      });
-    }
-    return pills;
-  }
-
-  let __activeTopbarPop = { id: null, el: null, cleanup: null };
-  function closeTopbarQuotaPopover() {
-    if (__activeTopbarPop.cleanup) { try { __activeTopbarPop.cleanup(); } catch {} }
-    if (__activeTopbarPop.el) { try { __activeTopbarPop.el.remove(); } catch {} }
-    __activeTopbarPop = { id: null, el: null, cleanup: null };
-  }
-  function showTopbarQuotaPopover(pill, anchorEl) {
-    if (!pill) return;
-    if (__activeTopbarPop.id === pill.id && __activeTopbarPop.el && document.body.contains(__activeTopbarPop.el)) {
-      closeTopbarQuotaPopover();
-      return;
-    }
-    closeTopbarQuotaPopover();
-    const zh = getLang() === "zh";
-    const pop = document.createElement("div");
-    pop.className = "t3-topbar-pop";
-    pop.setAttribute("data-quota-ui-managed", "true");
-
-    const head = document.createElement("div");
-    head.className = "t3-topbar-pop-head";
-    const titleWrap = document.createElement("div");
-    titleWrap.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;";
-    const dot = document.createElement("span");
-    dot.className = "t3-topbar-pill-dot t3-q-dot-" + pill.tone;
-    const title = document.createElement("span");
-    title.className = "t3-topbar-pop-title";
-    title.textContent = pill.displayName || pill.shortLabel;
-    const badge = document.createElement("span");
-    badge.className = "t3-topbar-pop-tag";
-    badge.textContent = pill.shortLabel;
-    titleWrap.appendChild(dot);
-    titleWrap.appendChild(title);
-    if (pill.displayName && pill.displayName !== pill.shortLabel) titleWrap.appendChild(badge);
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "t3-topbar-pop-close";
-    closeBtn.textContent = "×";
-    closeBtn.onclick = () => closeTopbarQuotaPopover();
-    head.appendChild(titleWrap);
-    head.appendChild(closeBtn);
-    pop.appendChild(head);
-
-    const body = document.createElement("div");
-    body.className = "t3-topbar-pop-body";
-    const wins = Array.isArray(pill.windows) ? pill.windows : [];
-    if (wins.length === 0) {
-      const empty = document.createElement("div");
-      empty.style.cssText = "font-size:11.5px;color:var(--v9-fg-3);padding:6px 0;";
-      empty.textContent = zh ? "该厂商暂无明细配额窗口" : "No detailed quota windows reported";
-      body.appendChild(empty);
-    } else {
-      for (const w of wins) {
-        const card = document.createElement("div");
-        card.className = "t3-topbar-pop-win";
-        const top = document.createElement("div");
-        top.className = "t3-topbar-pop-win-top";
-        const lbl = document.createElement("span");
-        lbl.className = "t3-topbar-pop-win-lbl";
-        lbl.textContent = w.label;
-        const pct = document.createElement("span");
-        pct.className = "t3-topbar-pop-win-pct t3-q-" + w.tone;
-        pct.textContent = (zh ? "剩余 " : "") + w.remaining + "%" + (zh ? "" : " left");
-        top.appendChild(lbl);
-        top.appendChild(pct);
-        card.appendChild(top);
-
-        const bar = document.createElement("div");
-        bar.className = "t3-topbar-pop-bar";
-        const fill = document.createElement("div");
-        fill.className = "t3-topbar-pop-bar-fill t3-q-dot-" + w.tone;
-        fill.style.width = Math.max(0, Math.min(100, w.remaining)) + "%";
-        bar.appendChild(fill);
-        card.appendChild(bar);
-
-        const meta = document.createElement("div");
-        meta.className = "t3-topbar-pop-win-meta";
-        const resetEl = document.createElement("span");
-        resetEl.textContent = w.resetText ? (zh ? "↻ " + w.resetText + "后重置" : "↻ resets in " + w.resetText) : (zh ? "无重置倒计时" : "No reset timer");
-        meta.appendChild(resetEl);
-        if (w.forecast) {
-          const fcEl = document.createElement("span");
-          fcEl.className = "t3-q-" + (w.forecastTone === "danger" ? "danger" : w.forecastTone === "warn" ? "warn" : "ok");
-          fcEl.textContent = w.forecast;
-          meta.appendChild(fcEl);
-        }
-        card.appendChild(meta);
-        body.appendChild(card);
-      }
-    }
-    pop.appendChild(body);
-
-    const foot = document.createElement("div");
-    foot.className = "t3-topbar-pop-foot";
-    const openAll = document.createElement("button");
-    openAll.type = "button";
-    openAll.className = "t3-topbar-pop-link";
-    openAll.textContent = zh ? "查看全部配额大盘 →" : "Open full Limits dashboard →";
-    openAll.onclick = () => {
-      closeTopbarQuotaPopover();
-      try {
-        const raw = window.localStorage.getItem("usage-page-preferences:v1");
-        const pref = raw ? JSON.parse(raw) : {};
-        pref.tab = "limits";
-        window.localStorage.setItem("usage-page-preferences:v1", JSON.stringify(pref));
-      } catch {}
-      const link = document.querySelector('a[href="/usage"], a[href*="/usage"]');
-      if (link) { link.click(); }
-      else {
-        try { window.history.pushState(null, "", "/usage"); window.dispatchEvent(new PopStateEvent("popstate")); } catch {}
-      }
-    };
-    foot.appendChild(openAll);
-    pop.appendChild(foot);
-
-    document.body.appendChild(pop);
-    __placePopover(pop, anchorEl, "auto");
-
-    const onDown = (ev) => {
-      if (!pop.contains(ev.target) && !(anchorEl && anchorEl.contains(ev.target))) closeTopbarQuotaPopover();
-    };
-    const onKey = (ev) => { if (ev.key === "Escape") closeTopbarQuotaPopover(); };
-    setTimeout(() => {
-      document.addEventListener("pointerdown", onDown, true);
-      document.addEventListener("keydown", onKey, true);
-    }, 0);
-    __activeTopbarPop = {
-      id: pill.id,
-      el: pop,
-      cleanup: () => {
-        document.removeEventListener("pointerdown", onDown, true);
-        document.removeEventListener("keydown", onKey, true);
-      }
-    };
+  let __activePopover = { id: null, el: null, cleanup: null };
+  function closeActivePopover() {
+    if (__activePopover.cleanup) { try { __activePopover.cleanup(); } catch {} }
+    if (__activePopover.el) { try { __activePopover.el.remove(); } catch {} }
+    __activePopover = { id: null, el: null, cleanup: null };
   }
 
   const STARSHIP_STORY_ZH = {
@@ -1240,9 +977,47 @@ ${__STARDUST_V9_CSS}
       }
     });
   }
-  function togglePreviewPins() {
+  function findComposerEditor() {
+    return document.querySelector('[data-testid="composer-editor"][contenteditable="true"], .composer-tiptap[contenteditable="true"], .composer-tiptap [contenteditable="true"], [data-chat-composer-form] [contenteditable="true"], [data-slot="composer"] [contenteditable="true"], [data-slot="composer"] textarea');
+  }
+  function findActivePreviewViewport(anchorEl) {
+    const all = Array.from(document.querySelectorAll("[data-preview-viewport]"));
+    if (all.length === 0) return null;
+    if (all.length === 1) return all[0];
+    const isVisible = (el) => {
+      try {
+        const cs = getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || Number.parseFloat(cs.opacity) === 0 || cs.pointerEvents === "none") return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      } catch {
+        return false;
+      }
+    };
+    const visible = all.filter(isVisible);
+    const activeVisible = visible.filter((el) => el.getAttribute("data-preview-rendering") === "active");
+    const pool = activeVisible.length > 0 ? activeVisible : (visible.length > 0 ? visible : all.filter((el) => el.getAttribute("data-preview-rendering") === "active"));
+    const candidates = pool.length > 0 ? pool : all;
+    if (candidates.length === 1 || !anchorEl || typeof anchorEl.getBoundingClientRect !== "function") {
+      return candidates[0];
+    }
+    const ar = anchorEl.getBoundingClientRect();
+    const ax = ar.left + ar.width / 2;
+    let best = candidates[0];
+    let bestScore = Infinity;
+    for (const el of candidates) {
+      const r = el.getBoundingClientRect();
+      const insideX = ax >= r.left - 8 && ax <= r.right + 8;
+      const dx = insideX ? 0 : Math.min(Math.abs(ax - r.left), Math.abs(ax - r.right));
+      const dy = Math.abs(r.top - ar.bottom);
+      const score = dx * 4 + dy;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    return best;
+  }
+  function togglePreviewPins(anchorEl) {
     if (__pinState.active) { clearPinOverlay(); return; }
-    const vp = document.querySelector("[data-preview-viewport]");
+    const vp = findActivePreviewViewport(anchorEl);
     if (!vp) return;
     if (getComputedStyle(vp).position === "static") vp.style.position = "relative";
     const ov = document.createElement("div");
@@ -1270,7 +1045,7 @@ ${__STARDUST_V9_CSS}
     const header = zh ? "[内置预览图钉批注]" : "[Preview Pin Annotations]";
     const payload = header + "\\n" + lines.join("\\n");
     if (typeof onCapture === "function") { try { onCapture(false); } catch {} }
-    const ed = document.querySelector('.composer-tiptap [contenteditable="true"], [data-slot="composer"] [contenteditable="true"], [data-slot="composer"] textarea');
+    const ed = findComposerEditor();
     if (ed) {
       ed.focus();
       const textToInsert = ((ed.value ?? ed.textContent)?.trim() ? "\\n\\n" : "") + payload;
@@ -1596,6 +1371,43 @@ ${__STARDUST_V9_CSS}
     __telemetryListeners.add(fn);
     return () => __telemetryListeners.delete(fn);
   }
+  const __composerLiveStore = new Map();
+  const __composerLiveListeners = new Set();
+  function publishComposerLive(threadRef, state) {
+    const key = __threadRefKey(threadRef);
+    if (!key || !state) return;
+    const prev = __composerLiveStore.get(key);
+    if (
+      prev &&
+      prev.threadDetail === state.threadDetail &&
+      prev.contextWindow === state.contextWindow &&
+      prev.providers === state.providers &&
+      prev.providerInstanceId === state.providerInstanceId &&
+      prev.activeModel === state.activeModel
+    ) {
+      return;
+    }
+    __composerLiveStore.set(key, state);
+    if (__composerLiveStore.size > 40) {
+      const firstKey = __composerLiveStore.keys().next().value;
+      if (firstKey) __composerLiveStore.delete(firstKey);
+    }
+    if (state.threadDetail) {
+      publishThreadTelemetry(threadRef, state.threadDetail);
+    }
+    queueMicrotask(() => {
+      for (const fn of __composerLiveListeners) { try { fn(key); } catch {} }
+    });
+  }
+  function getComposerLive(threadRef) {
+    const key = __threadRefKey(threadRef);
+    return key ? (__composerLiveStore.get(key) || null) : null;
+  }
+  function subscribeComposerLive(fn) {
+    if (typeof fn !== "function") return () => {};
+    __composerLiveListeners.add(fn);
+    return () => __composerLiveListeners.delete(fn);
+  }
   function fmtDurationMs(ms) {
     if (!Number.isFinite(ms) || ms < 0) return "";
     if (ms < 1000) return Math.round(ms) + "ms";
@@ -1736,178 +1548,13 @@ ${__STARDUST_V9_CSS}
     })();
     return { used: Math.round(used), remaining, resetsInMs, timeRemaining, pace, headroomDelta, tone, paceTone, shortTag };
   }
-  function showContextPopover(usage, telSnap, anchorEl) {
-    if (!usage) return;
-    const id = "__t3_ctx_pop";
-    if (__activeTopbarPop.id === id && __activeTopbarPop.el && document.body.contains(__activeTopbarPop.el)) {
-      closeTopbarQuotaPopover();
-      return;
-    }
-    closeTopbarQuotaPopover();
-    const zh = getLang() === "zh";
-    const pop = document.createElement("div");
-    pop.className = "t3-topbar-pop";
-    pop.setAttribute("data-quota-ui-managed", "true");
-    const { maxTok, usedTok, usedPct, lt, cachedTok, uncachedTok, bufTok, freeTok, pct, fmtPct } = computeContextSplit(usage, telSnap);
-    const rows = [
-      cachedTok > 0 ? { cls: "t3-tel-ctx-seg-cached", lbl: zh ? "已缓存上下文" : "Cached context", val: fmtCompactTok(cachedTok, true), p: fmtPct(cachedTok) } : null,
-      uncachedTok > 0 ? { cls: "t3-tel-ctx-seg-uncached", lbl: zh ? "未缓存上下文" : "Uncached context", val: fmtCompactTok(uncachedTok, true), p: fmtPct(uncachedTok) } : null,
-      bufTok > 0 ? { cls: "t3-tel-ctx-seg-buf", lbl: zh ? "自动压缩缓冲" : "Autocompact buffer", val: fmtCompactTok(bufTok, true), p: fmtPct(bufTok) } : null,
-      freeTok !== null ? { cls: "", lbl: zh ? "剩余空间" : "Free space", val: fmtCompactTok(freeTok, true), p: fmtPct(freeTok) } : null
-    ].filter(Boolean);
-    const cachePct = telSnap?.sessionCacheHitPercent ?? lt?.cacheHitPercent ?? null;
-    const closeBtn = __el("button", { className: "t3-topbar-pop-close", text: "×", attrs: { type: "button", "aria-label": zh ? "关闭" : "Close" } });
-    closeBtn.onclick = () => closeTopbarQuotaPopover();
-    pop.appendChild(
-      __el(
-        "div",
-        { className: "t3-topbar-pop-head" },
-        __el(
-          "div",
-          { style: "display:flex;align-items:center;gap:6px;min-width:0;" },
-          __el("span", { className: "t3-topbar-pop-title", text: zh ? "上下文与缓存拆解" : "Context & Cache" }),
-          __el("span", { className: "t3-topbar-pop-tag", text: usedPct !== null ? (zh ? "已用 " + usedPct + "%" : usedPct + "% used") : fmtCompactTok(usedTok, true) })
-        ),
-        closeBtn
-      )
-    );
-    const bar = __el("div", { className: "t3-tel-ctx-bar", style: "margin-bottom:8px;" });
-    if (cachedTok > 0) bar.appendChild(__el("span", { className: "t3-tel-ctx-seg-cached", style: "width:" + pct(cachedTok).toFixed(2) + "%" }));
-    if (uncachedTok > 0) bar.appendChild(__el("span", { className: "t3-tel-ctx-seg-uncached", style: "width:" + pct(uncachedTok).toFixed(2) + "%" }));
-    if (bufTok > 0) bar.appendChild(__el("span", { className: "t3-tel-ctx-seg-buf", style: "width:" + pct(bufTok).toFixed(2) + "%;margin-left:auto;" }));
-    pop.appendChild(bar);
-    const rowsWrap = __el("div", { style: "display:flex;flex-direction:column;gap:4px;" });
-    for (const r of rows) {
-      rowsWrap.appendChild(
-        __el(
-          "div",
-          { className: "t3-tel-ctx-row" },
-          __el("span", { className: "t3-tel-ctx-dot " + r.cls, style: r.cls ? "" : "background:var(--v9-fill);" }),
-          __el("span", { style: "color:var(--v9-fg-2);", text: r.lbl }),
-          __el("span", { style: "font-family:var(--font-mono);font-weight:600;", text: r.val || "0" }),
-          __el("span", { style: "color:var(--v9-fg-3);min-width:2.4rem;text-align:right;font-family:var(--font-mono);", text: r.p })
-        )
-      );
-    }
-    pop.appendChild(rowsWrap);
-    if (cachePct !== null) {
-      pop.appendChild(
-        __el(
-          "div",
-          { style: "margin-top:8px;padding-top:7px;border-top:0.5px solid var(--v9-hair);display:flex;justify-content:space-between;font-size:11px;" },
-          __el("span", { style: "color:var(--v9-fg-2);", text: zh ? "提示词缓存命中率" : "Prompt cache hit" }),
-          __el("span", { style: "font-weight:700;color:#10b981;", text: Math.round(cachePct) + "%" })
-        )
-      );
-    }
-    if (telSnap && (telSnap.turnCount > 0 || telSnap.toolCallCount > 0)) {
-      pop.appendChild(
-        __el(
-          "div",
-          { style: "margin-top:5px;display:flex;justify-content:space-between;font-size:10.5px;color:var(--v9-fg-3);" },
-          __el("span", { text: zh ? telSnap.turnCount + " 轮对话 · " + telSnap.toolCallCount + " 次工具" : telSnap.turnCount + " turns · " + telSnap.toolCallCount + " tools" }),
-          __el("span", { text: maxTok ? fmtCompactTok(usedTok) + " / " + fmtCompactTok(maxTok) : fmtCompactTok(usedTok) })
-        )
-      );
-    }
-    const cState = getCompactState();
-    if (cState.available) {
-      const foot = __el("div", { className: "t3-topbar-pop-foot", style: "justify-content:space-between;align-items:center;gap:8px;" });
-      const hintText = usedPct !== null && usedPct >= 90
-        ? (zh ? "上下文接近上限，建议立即压缩" : "Near limit — compact recommended")
-        : usedPct !== null && usedPct >= 80
-          ? (zh ? "上下文较高，可提前压缩" : "High usage — consider compacting")
-          : (zh ? "将历史压缩为摘要以释放空间" : "Summarize history to free context");
-      foot.appendChild(__el("span", { style: "font-size:10.5px;color:" + (usedPct >= 90 ? "#ef4444" : usedPct >= 80 ? "#f59e0b" : "var(--v9-fg-3)") + ";", text: hintText }));
-      const compactBtn = __el("button", {
-        className: "t3-ctx-compact-btn" + (usedPct >= 90 ? " is-danger" : usedPct >= 80 ? " is-urgent" : ""),
-        text: zh ? "一键压缩" : "Compact",
-        attrs: {
-          type: "button",
-          title: cState.disabled ? (zh ? "当前正在生成或暂不可压缩" : "Unavailable while running") : (zh ? "立即压缩当前会话上下文" : "Compact current thread context")
-        }
-      });
-      compactBtn.disabled = cState.disabled;
-      compactBtn.onclick = () => { triggerCompact(); };
-      foot.appendChild(compactBtn);
-      pop.appendChild(foot);
-    }
-    document.body.appendChild(pop);
-    __placePopover(pop, anchorEl, "top-start");
-    const onDown = (ev) => { if (!pop.contains(ev.target) && !(anchorEl && anchorEl.contains(ev.target))) closeTopbarQuotaPopover(); };
-    const onKey = (ev) => { if (ev.key === "Escape") closeTopbarQuotaPopover(); };
-    setTimeout(() => {
-      document.addEventListener("pointerdown", onDown, true);
-      document.addEventListener("keydown", onKey, true);
-    }, 0);
-    __activeTopbarPop = {
-      id,
-      el: pop,
-      cleanup: () => {
-        document.removeEventListener("pointerdown", onDown, true);
-        document.removeEventListener("keydown", onKey, true);
-      }
-    };
-  }
-
-  function showTurnTelemetryPopover(rows, summaryText, anchorEl) {
-    if (!Array.isArray(rows) || rows.length === 0) return;
-    const id = "__t3_turn_tel_pop";
-    if (__activeTopbarPop.id === id && __activeTopbarPop.el && document.body.contains(__activeTopbarPop.el) && __activeTopbarPop.anchor === anchorEl) {
-      closeTopbarQuotaPopover();
-      return;
-    }
-    closeTopbarQuotaPopover();
-    const zh = getLang() === "zh";
-    const pop = __el("div", { className: "t3-topbar-pop", style: "width:264px;", attrs: { "data-quota-ui-managed": "true" } });
-    const closeBtn = __el("button", { className: "t3-topbar-pop-close", text: "×", attrs: { type: "button" } });
-    closeBtn.onclick = () => closeTopbarQuotaPopover();
-    const titleWrap = __el(
-      "div",
-      { style: "display:flex;align-items:center;gap:6px;min-width:0;" },
-      __el("span", { className: "t3-topbar-pop-title", text: zh ? "本轮输出详情" : "Turn Telemetry" }),
-      summaryText ? __el("span", { className: "t3-topbar-pop-tag", text: summaryText }) : null
-    );
-    pop.appendChild(__el("div", { className: "t3-topbar-pop-head" }, titleWrap, closeBtn));
-    const body = __el("div", { className: "t3-topbar-pop-body", style: "gap:5px;" });
-    for (const pair of rows) {
-      if (!Array.isArray(pair) || pair.length < 2) continue;
-      body.appendChild(
-        __el(
-          "div",
-          { style: "display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:11.5px;line-height:1.45;font-variant-numeric:tabular-nums;" },
-          __el("span", { style: "color:var(--v9-fg-2);white-space:nowrap;", text: pair[0] }),
-          __el("span", { style: "font-family:var(--font-mono);font-weight:600;color:var(--v9-fg);text-align:right;", text: pair[1] })
-        )
-      );
-    }
-    pop.appendChild(body);
-    document.body.appendChild(pop);
-    __placePopover(pop, anchorEl, "top-end");
-    const onDown = (ev) => { if (!pop.contains(ev.target) && !(anchorEl && anchorEl.contains(ev.target))) closeTopbarQuotaPopover(); };
-    const onKey = (ev) => { if (ev.key === "Escape") closeTopbarQuotaPopover(); };
-    setTimeout(() => {
-      document.addEventListener("pointerdown", onDown, true);
-      document.addEventListener("keydown", onKey, true);
-    }, 0);
-    __activeTopbarPop = {
-      id,
-      anchor: anchorEl,
-      el: pop,
-      cleanup: () => {
-        document.removeEventListener("pointerdown", onDown, true);
-        document.removeEventListener("keydown", onKey, true);
-      }
-    };
-  }
-
   function openFxRatePopover(anchorEl) {
     const id = "__t3_fx_rate_pop";
-    if (__activeTopbarPop.id === id && __activeTopbarPop.el && document.body.contains(__activeTopbarPop.el)) {
-      closeTopbarQuotaPopover();
+    if (__activePopover.id === id && __activePopover.el && document.body.contains(__activePopover.el)) {
+      closeActivePopover();
       return;
     }
-    closeTopbarQuotaPopover();
+    closeActivePopover();
     const zh = getLang() === "zh";
     const pop = __el("div", { className: "t3-topbar-pop", style: "width:248px;", attrs: { "data-quota-ui-managed": "true" } });
     pop.appendChild(
@@ -1934,14 +1581,14 @@ ${__STARDUST_V9_CSS}
         return;
       }
       api.setRate(Number(n.toFixed(4)));
-      closeTopbarQuotaPopover();
+      closeActivePopover();
     };
     input.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") { ev.preventDefault(); commitRate(); }
-      else if (ev.key === "Escape") { ev.preventDefault(); closeTopbarQuotaPopover(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); closeActivePopover(); }
     });
     const resetBtn = __el("button", { className: "t3-pin-bar-btn", text: zh ? "恢复 " + DEFAULT_RATE : "Reset " + DEFAULT_RATE, attrs: { type: "button" } });
-    resetBtn.onclick = () => { api.resetRate(); closeTopbarQuotaPopover(); };
+    resetBtn.onclick = () => { api.resetRate(); closeActivePopover(); };
     const saveBtn = __el("button", { className: "t3-pin-bar-btn send", text: zh ? "保存" : "Save", attrs: { type: "button" } });
     saveBtn.onclick = commitRate;
     const foot = __el("div", { style: "display:flex;justify-content:space-between;gap:6px;" }, resetBtn, saveBtn);
@@ -1951,13 +1598,13 @@ ${__STARDUST_V9_CSS}
     document.body.appendChild(pop);
     __placePopover(pop, anchorEl, "auto");
     setTimeout(() => { input.focus(); input.select(); }, 10);
-    const onDown = (ev) => { if (!pop.contains(ev.target) && !(anchorEl && anchorEl.contains(ev.target))) closeTopbarQuotaPopover(); };
-    const onKey = (ev) => { if (ev.key === "Escape") closeTopbarQuotaPopover(); };
+    const onDown = (ev) => { if (!pop.contains(ev.target) && !(anchorEl && anchorEl.contains(ev.target))) closeActivePopover(); };
+    const onKey = (ev) => { if (ev.key === "Escape") closeActivePopover(); };
     setTimeout(() => {
       document.addEventListener("pointerdown", onDown, true);
       document.addEventListener("keydown", onKey, true);
     }, 0);
-    __activeTopbarPop = {
+    __activePopover = {
       id,
       el: pop,
       cleanup: () => {
@@ -2001,7 +1648,7 @@ ${__STARDUST_V9_CSS}
     emitCompactChange();
   }
   function getCompactState() {
-    const hasEditor = Boolean(document.querySelector('.composer-tiptap [contenteditable="true"], [data-slot="composer"] [contenteditable="true"], [data-slot="composer"] textarea'));
+    const hasEditor = Boolean(findComposerEditor());
     return {
       available: Boolean(__compactState.fn || hasEditor),
       disabled: Boolean(__compactState.disabled || __compactState.busy)
@@ -2049,7 +1696,7 @@ ${__STARDUST_V9_CSS}
   }
   function triggerCompact() {
     if (__compactState.disabled || __compactState.busy) return false;
-    closeTopbarQuotaPopover();
+    closeActivePopover();
     if (typeof __compactState.fn === "function") {
       try {
         __compactState.busy = true;
@@ -2062,7 +1709,7 @@ ${__STARDUST_V9_CSS}
         emitCompactChange();
       }
     }
-    const ed = document.querySelector('.composer-tiptap [contenteditable="true"], [data-slot="composer"] [contenteditable="true"], [data-slot="composer"] textarea');
+    const ed = findComposerEditor();
     if (!ed) return false;
     const cur = String(ed.value ?? ed.textContent ?? "").trim();
     if (cur.length > 0 && cur !== "/compact") {
@@ -2183,9 +1830,6 @@ ${__STARDUST_V9_CSS}
     fmtDurLong,
     computeBurnForecast,
     getProviderQuota,
-    buildTopbarPills,
-    showTopbarQuotaPopover,
-    closeTopbarQuotaPopover,
     openCacheCleaner,
     togglePreviewPins,
     sendPreviewPins,
@@ -2195,14 +1839,15 @@ ${__STARDUST_V9_CSS}
     getThreadTelemetry,
     getTurnTelemetry,
     subscribeTelemetry,
+    publishComposerLive,
+    getComposerLive,
+    subscribeComposerLive,
     fmtDurationMs,
     fmtTps,
     fmtCompactTok,
     computeContextSplit,
     splitProviderWindows,
     computeWindowGauge,
-    showContextPopover,
-    showTurnTelemetryPopover,
     subscribe: (listener) => {
       const onUpdate = () => listener({ lang: getLang(), currency: getCurrency(), rate: getRate() });
       window.addEventListener("t3-quota-ui:change", onUpdate);
@@ -2266,14 +1911,6 @@ ${__STARDUST_V9_CSS}
     .join("\n");
 
   return { cssText, v18JsText, runtimeJsText, headBlock };
-}
-
-export function buildInjectedHeadBlock(defaultLang = "zh") {
-  const { cssText, v18JsText, runtimeJsText } = buildInjectedAssets(defaultLang);
-  const styleBlock = `<style id="t3-quota-ui-styles">\n${cssText}</style>`;
-  const v18Script = v18JsText ? `<script id="t3-stardust-v18">\n${v18JsText}\n</script>` : "";
-  const runtimeScript = `<script id="t3-quota-ui-i18n">\n${runtimeJsText}\n</script>`;
-  return `<!-- T3_QUOTA_UI_START -->\n${styleBlock}\n${v18Script}\n${runtimeScript}\n<!-- T3_QUOTA_UI_END -->`;
 }
 
 function patchUsageFormatBundle(src) {
@@ -3324,62 +2961,24 @@ function patchModelPickerBundle(src) {
 function patchChatTopbarBundle(src) {
   let out = src;
 
-  const providersMatchLegacy = out.match(
-    /providers:([A-Za-z0-9_$]+),sources:[A-Za-z0-9_$]+,isWorking:[A-Za-z0-9_$]+,[\s\S]{0,320}?onOpenUsageLimits:([A-Za-z0-9_$]+)\?([A-Za-z0-9_$]+):void 0/,
+  const providersMatchV11 = out.match(
+    /usage:\{providerInstanceId:([A-Za-z0-9_$]+),(?:[A-Za-z0-9_$]+:[^,}]+,)*providers:([A-Za-z0-9_$]+),sources:([^,}]+),contextWindow:([A-Za-z0-9_$]+)\}/,
   );
-  const providersMatchV11 = !providersMatchLegacy
-    ? out.match(
-        /usage:\{providerInstanceId:([A-Za-z0-9_$]+),(?:[A-Za-z0-9_$]+:[^,}]+,)*providers:([A-Za-z0-9_$]+),sources:([^,}]+),contextWindow:([A-Za-z0-9_$]+)\}/,
-      )
-    : null;
   const reactMatch = out.match(
     /var [A-Za-z0-9_$]+=\(0,([A-Za-z0-9_$]+)\.memo\)\(function\([A-Za-z0-9_$]+\)\{let [A-Za-z0-9_$]+=\(0,[A-Za-z0-9_$]+\.c\)\(\d+\),\{activeThreadEnvironmentId:/,
   );
 
-  if ((!providersMatchLegacy && !providersMatchV11) || !reactMatch) return out;
+  if (!providersMatchV11 || !reactMatch) return out;
 
-  const providerInstanceIdVar = providersMatchV11 ? providersMatchV11[1] : null;
-  const providersVar = providersMatchLegacy ? providersMatchLegacy[1] : providersMatchV11[2];
-  const openUsageExpr = providersMatchLegacy
-    ? `${providersMatchLegacy[2]}?${providersMatchLegacy[3]}:void 0`
-    : "void 0";
-  const contextWindowVar = providersMatchV11 ? providersMatchV11[4] : null;
+  const providerInstanceIdVar = providersMatchV11[1];
+  const providersVar = providersMatchV11[2];
+  const contextWindowVar = providersMatchV11[4];
   const reactNs = reactMatch[1];
 
-  // 1. Topbar Quota Pills with guaranteed safe right inset (never overlaps top-right 3 icons)
-  const topbarCallMatch = out.match(
-    /(\(0,([A-Za-z0-9_$]+)\.jsx\)\(([A-Za-z0-9_$]+),\{activeThreadEnvironmentId:[A-Za-z0-9_$]+\.environmentId,activeThreadId:[A-Za-z0-9_$]+\.id,[\s\S]{0,600}?\}\)\s*)\]\}\)/,
+  const jsxNsMatch = out.match(
+    /\(0,([A-Za-z0-9_$]+)\.jsx\)\([A-Za-z0-9_$]+,\{activeThreadEnvironmentId:[A-Za-z0-9_$]+\.environmentId,activeThreadId:[A-Za-z0-9_$]+\.id,/,
   );
-  const topbarCallWideMatch =
-    topbarCallMatch ||
-    out.match(
-      /\(0,([A-Za-z0-9_$]+)\.jsx\)\([A-Za-z0-9_$]+,\{activeThreadEnvironmentId:[A-Za-z0-9_$]+\.environmentId,activeThreadId:[A-Za-z0-9_$]+\.id,[\s\S]{0,600}?\}\)/,
-    );
-  const rightPanelCallMatch = topbarCallWideMatch
-    ? topbarCallWideMatch[0].match(/rightPanelOpen:([A-Za-z0-9_$]+),onNewThreadInProject:/)
-    : null;
-  const rightPanelVar = rightPanelCallMatch ? rightPanelCallMatch[1] : "!1";
-  const jsxNsMatch = out.match(/\(0,([A-Za-z0-9_$]+)\.jsx\)\(__T3TopbarQuotaPills,/);
-  const jsxNs = topbarCallMatch ? topbarCallMatch[2] : (jsxNsMatch ? jsxNsMatch[1] : null);
-
-  if (jsxNs) {
-    const newTopbarComp = `function __T3TopbarQuotaPills({providers,onOpenUsageLimits,rightPanelOpen}){const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const unsub=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof unsub==="function")unsub()}},[]);const pills=globalThis.__t3QuotaUi?.buildTopbarPills?.(providers,now)||[];if(pills.length===0)return null;const zh=globalThis.__t3QuotaUi?globalThis.__t3QuotaUi.isZh():!0;return(0,${jsxNs}.jsx)("div",{className:"t3-topbar-quota-strip",style:{marginRight:rightPanelOpen?"52px":"128px"},"data-quota-ui-managed":"true","aria-label":zh?"模型额度状态":"Model quota status",children:pills.map(p=>(0,${jsxNs}.jsxs)("button",{type:"button",className:"t3-topbar-pill",title:p.tooltip+(zh?"\\n点击查看该厂商详细配额":"\\nClick for this provider's quota details"),onClick:ev=>{ev.stopPropagation();if(globalThis.__t3QuotaUi?.showTopbarQuotaPopover){globalThis.__t3QuotaUi.showTopbarQuotaPopover(p,ev.currentTarget)}else if(typeof onOpenUsageLimits==="function"){onOpenUsageLimits()}},children:[(0,${jsxNs}.jsx)("span",{className:"t3-topbar-pill-dot t3-q-dot-"+p.tone}),(0,${jsxNs}.jsx)("span",{className:"t3-topbar-pill-name",children:p.shortLabel}),(0,${jsxNs}.jsx)("span",{className:"t3-topbar-pill-pct t3-q-"+p.tone,children:p.remaining+"%"}),p.resetShort?(0,${jsxNs}.jsx)("span",{className:"t3-topbar-pill-reset",children:"· "+p.resetShort}):null]},p.id))})}`;
-
-    if (out.includes("__T3TopbarQuotaPills")) {
-      // Auto-heal v1.2.0 call & component to pass rightPanelOpen and safe right margin (idempotent)
-      out = out.replace(
-        /\(__T3TopbarQuotaPills,\{providers:([A-Za-z0-9_$]+),onOpenUsageLimits:([^,}]+?)(?:,rightPanelOpen:[A-Za-z0-9_$!]+)?\}\)/,
-        (_, pV, oV) => `(__T3TopbarQuotaPills,{providers:${pV},onOpenUsageLimits:${oV},rightPanelOpen:${rightPanelVar}})`,
-      );
-      out = out.replace(/function __T3TopbarQuotaPills\([\s\S]*?\}\n/, () => `${newTopbarComp}\n`);
-    } else if (topbarCallMatch) {
-      out = out.replace(
-        topbarCallMatch[0],
-        () => `${topbarCallMatch[1]},(0,${jsxNs}.jsx)(__T3TopbarQuotaPills,{providers:${providersVar},onOpenUsageLimits:${openUsageExpr},rightPanelOpen:${rightPanelVar}})]})`,
-      );
-      out += `\n${newTopbarComp}\n`;
-    }
-  }
+  const jsxNs = jsxNsMatch ? jsxNsMatch[1] : null;
 
   // 2. v1.4.4 Compact 1/2-Height V18 Starship Launch Stack Effort Slider (26px slim track, uniform 0.52x scene scaling, single-line header, 2s auto-sleep, real 1-click permissions)
   if (jsxNs) {
@@ -3400,77 +2999,72 @@ function patchChatTopbarBundle(src) {
     }
   }
 
-  // 3. v1.4.0+ 1:1 Original MIT V9 Magnetic-Spring Session Stats Pill + Official v0.1.11+ Restrained Telemetry UI
-  //    - 0.1.9 telemetry fork: injects __T3TelemetryPill inside existing jU (composer-telemetry-strip)
-  //    - 0.1.11+ official: injects full Bottom Watch-Arc Telemetry Strip (Context bar + V9 stats pill + Watch-Arc quota gauges),
-  //      Right Sidebar 20-Cell LED Fuel Matrix & Segmented Context Card, and publishes live thread telemetry for message TTFT badges
-  if (jsxNs) {
-    const v9StatsFn = `function __T3TelemetryPill(){return null}`;
-
+  // 2. Restrained Telemetry UI for v0.1.13+:
+  //    - Bottom Watch-Arc Telemetry Strip (Context bar + multi-provider Watch-Arc quota gauges)
+  //    - Right Sidebar Context Breakdown & multi-provider 20-Cell LED Fuel Matrix
+  if (jsxNs && !out.includes("function __T3ComposerTelemetryStrip(")) {
     const watchArcHelpers = `function __T3WatchArc({remaining,tone,paceTone,size=15}){const r=5.6,c=2*Math.PI*r,l=Math.max(0,Math.min(100,Number.isFinite(remaining)?remaining:0)),off=c*(1-l/100),ang=((l/100)*360-90)*(Math.PI/180),cx=8+r*Math.cos(ang),cy=8+r*Math.sin(ang);const stroke=tone==="danger"?"#ef4444":(tone==="warn"||paceTone==="fast")?"#f59e0b":paceTone==="good"?"#10b981":"currentColor";return(0,${jsxNs}.jsxs)("svg",{width:size,height:size,viewBox:"0 0 16 16",fill:"none","aria-hidden":!0,className:"shrink-0",children:[(0,${jsxNs}.jsx)("circle",{cx:"8",cy:"8",r:r,stroke:"currentColor",strokeWidth:"1.9",opacity:"0.16"}),l>0?(0,${jsxNs}.jsxs)(${jsxNs}.Fragment,{children:[(0,${jsxNs}.jsx)("circle",{cx:"8",cy:"8",r:r,stroke:stroke,strokeWidth:"1.9",strokeLinecap:"round",strokeDasharray:c,strokeDashoffset:off,transform:"rotate(-90 8 8)"}),(0,${jsxNs}.jsx)("circle",{cx:cx,cy:cy,r:"1.5",fill:"var(--background)",stroke:"var(--foreground)",strokeWidth:"0.95"})]}):null]})}
-function __T3ComposerTelemetryStrip({threadRef,threadDetail,usage,providers,providerInstanceId,activeModel,runs,activeThread,isWorking,onCompact,compactDisabled}){const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const u1=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof u1==="function")u1()}},[]);(0,${reactNs}.useEffect)(()=>{globalThis.__t3QuotaUi?.setCompactHandler?.(onCompact,Boolean(compactDisabled||isWorking));return()=>globalThis.__t3QuotaUi?.setCompactHandler?.(null,!1)},[onCompact,compactDisabled,isWorking]);const tel=(0,${reactNs}.useMemo)(()=>{if(threadDetail&&threadRef&&globalThis.__t3QuotaUi?.publishThreadTelemetry){return globalThis.__t3QuotaUi.publishThreadTelemetry(threadRef,threadDetail)}return null},[threadRef,threadDetail]);const qApi=globalThis.__t3QuotaUi;const zh=qApi?qApi.isZh():!0;const activeProv=Array.isArray(providers)?(providers.find(p=>p&&p.instanceId===providerInstanceId)||providers.find(p=>p&&Array.isArray(p.usageLimits?.windows)&&p.usageLimits.windows.length>0&&!p.usageLimits.unavailable)):null;const split=qApi?.splitProviderWindows?qApi.splitProviderWindows(activeProv,activeModel,2):{inline:[],sibling:[],overflowCount:0};const topWins=split.inline;const overflowCount=split.overflowCount;const cs=usage&&qApi?.computeContextSplit?qApi.computeContextSplit(usage,tel):{maxTok:usage?.maxTokens>0?usage.maxTokens:null,usedTok:usage?.usedTokens??0,usedPct:Number.isFinite(usage?.usedPercentage)?Math.round(usage.usedPercentage):null,lt:tel?.latestWithCache||tel?.latest||null,cachedTok:0,uncachedTok:usage?.usedTokens??0};const{maxTok,usedTok,usedPct,cachedTok,uncachedTok}=cs;const liveTtft=isWorking&&tel?.latest?.ttftMs!=null?tel.latest.ttftMs:null;if(!usage&&topWins.length===0&&liveTtft===null)return null;const openProvPop=ev=>{ev.stopPropagation();if(!activeProv||!qApi?.buildTopbarPills||!qApi?.showTopbarQuotaPopover)return;const pills=qApi.buildTopbarPills([activeProv],now);if(pills[0])qApi.showTopbarQuotaPopover(pills[0],ev.currentTarget)};const usedShort=usage?(qApi?.fmtCompactTok?.(usedTok,!0)||""):"";const maxShort=maxTok?(qApi?.fmtCompactTok?.(maxTok,!0)||""):"";const ctxBtnCls="t3-tel-btn"+(usedPct!==null&&usedPct>=90?" t3-tel-btn-danger":usedPct!==null&&usedPct>=80?" t3-tel-btn-warn":"");const ctxBtnTitle=usedPct!==null&&usedPct>=80?(zh?"上下文较高，点击查看拆解或一键压缩":"High context usage — click for breakdown or compact"):(zh?"点击查看上下文与缓存拆解":"Click for context & cache breakdown");return(0,${jsxNs}.jsxs)("div",{"data-slot":"composer-telemetry-strip","data-quota-ui-managed":"true",className:"t3-tel-strip",children:[(0,${jsxNs}.jsxs)("div",{className:"t3-tel-group",children:[usage?(0,${jsxNs}.jsxs)("button",{type:"button",className:ctxBtnCls,title:ctxBtnTitle,onClick:ev=>{ev.stopPropagation();qApi?.showContextPopover?.(usage,tel,ev.currentTarget)},children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.72},children:zh?"上下文":"Ctx"}),(0,${jsxNs}.jsxs)("span",{className:"t3-tel-mini-bar",children:[maxTok&&cachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-cached",style:{width:Math.min(100,(cachedTok/maxTok)*100)+"%"}}):null,maxTok&&uncachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:Math.min(100,(uncachedTok/maxTok)*100)+"%"}}):null,!maxTok&&usedPct!==null?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:usedPct+"%"}}):null]}),usedShort?(0,${jsxNs}.jsx)("span",{style:{opacity:0.65},children:maxShort?usedShort+"/"+maxShort:usedShort}):null,usedPct!==null?(0,${jsxNs}.jsx)("span",{style:{color:usedPct>=90?"#ef4444":usedPct>=80?"#f59e0b":"var(--v9-fg)",fontWeight:600},children:usedPct+"%"}):null]}):null,liveTtft!==null?(0,${jsxNs}.jsxs)("span",{className:"t3-tel-btn",style:{cursor:"default"},children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.55},children:"TTFT"}),(0,${jsxNs}.jsx)("span",{children:qApi?.fmtDurationMs?.(liveTtft)})]}):null]}),(0,${jsxNs}.jsx)("div",{className:"t3-tel-group",children:topWins.length>0?(0,${jsxNs}.jsxs)("button",{type:"button",className:"t3-tel-btn",title:zh?"点击查看当前厂商配额明细":"Click for active provider quota details",onClick:openProvPop,children:[topWins.map((w,idx)=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),tone:"ok",paceTone:"neutral",shortTag:w.label};return(0,${jsxNs}.jsxs)("span",{className:"inline-flex items-center gap-1",children:[idx>0?(0,${jsxNs}.jsx)("span",{style:{opacity:0.35},children:"·"}):null,(0,${jsxNs}.jsx)(__T3WatchArc,{remaining:g.remaining,tone:g.tone,paceTone:g.paceTone,size:15}),(0,${jsxNs}.jsx)("span",{style:{opacity:0.7},children:g.shortTag}),(0,${jsxNs}.jsx)("span",{className:g.tone==="danger"?"t3-q-danger":g.tone==="warn"?"t3-q-warn":"",style:{fontWeight:600,color:g.tone==="ok"?"var(--v9-fg)":void 0},children:g.remaining+"%"})]},w.id||idx)}),overflowCount>0?(0,${jsxNs}.jsx)("span",{style:{opacity:0.55},children:"+"+overflowCount}):null]}):null})]})}
-function __T3LedQuotaSidebar(props){const{providerInstanceId,providers,activeModel,model,Fallback}=props;const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const u=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof u==="function")u()}},[]);const qApi=globalThis.__t3QuotaUi;const zh=qApi?qApi.isZh():!0;const prov=Array.isArray(providers)?(providers.find(p=>p&&p.instanceId===providerInstanceId)||providers.find(p=>p&&Array.isArray(p.usageLimits?.windows)&&p.usageLimits.windows.length>0&&!p.usageLimits.unavailable)):null;const mdl=activeModel||model||null;const split=qApi?.splitProviderWindows?qApi.splitProviderWindows(prov,mdl,2):{inline:[],sibling:[],all:[]};if(split.all.length===0)return Fallback?(0,${jsxNs}.jsx)(Fallback,{...props}):null;const cells=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19];const openLimits=()=>{try{const raw=window.localStorage.getItem("usage-page-preferences:v1");const pref=raw?JSON.parse(raw):{};pref.tab="limits";window.localStorage.setItem("usage-page-preferences:v1",JSON.stringify(pref))}catch{}const link=document.querySelector('a[href="/usage"], a[href*="/usage"]');if(link)link.click()};const provTitle=prov?.displayName||prov?.driver||"";const mdlShort=mdl?String(mdl).split("/").pop():"";const planLabel=prov?.auth?.label||"";return(0,${jsxNs}.jsxs)("section",{className:"t3-tel-section","data-thread-details-telemetry":"usage","data-quota-ui-managed":"true",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2 text-xs",children:[(0,${jsxNs}.jsx)("span",{className:"truncate font-semibold text-foreground",title:mdlShort?provTitle+" · "+mdlShort:provTitle,children:mdlShort?provTitle+" · "+mdlShort:provTitle}),(0,${jsxNs}.jsx)("button",{type:"button",className:"shrink-0 text-2xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors",onClick:openLimits,title:zh?"打开完整配额面板":"Open full limits panel",children:planLabel||(zh?"完整面板":"Limits")})]}),split.inline.map(w=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),used:Math.round(w.usedPercent),resetsInMs:null,timeRemaining:null,tone:"ok",paceTone:"neutral"};const ledCls=g.tone==="danger"?"t3-tel-led-danger":(g.tone==="warn"||g.paceTone==="fast")?"t3-tel-led-warn":g.paceTone==="good"?"t3-tel-led-ok":"t3-tel-led-neutral";const lbl=qApi?.translateWindowLabel?qApi.translateWindowLabel(w.label||w.kind||w.id||""):(w.label||w.id);const resetTxt=g.resetsInMs!==null&&g.resetsInMs>0?(zh?(qApi.fmtDurLong(g.resetsInMs)+"后重置"):("resets in "+qApi.fmtDurLong(g.resetsInMs))):(zh?("已用 "+g.used+"%"):(g.used+"% used"));return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-card",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2",children:[(0,${jsxNs}.jsxs)("div",{className:"flex min-w-0 items-center gap-1.5",children:[(0,${jsxNs}.jsx)(__T3WatchArc,{remaining:g.remaining,tone:g.tone,paceTone:g.paceTone,size:18}),(0,${jsxNs}.jsx)("span",{className:"truncate text-xs font-medium text-foreground",children:lbl})]}),(0,${jsxNs}.jsx)("span",{className:"shrink-0 font-mono text-sm font-semibold "+(g.tone==="danger"?"t3-q-danger":g.tone==="warn"?"t3-q-warn":"text-foreground"),children:g.remaining+"%"})]}),(0,${jsxNs}.jsx)("div",{className:"t3-tel-led-row","aria-hidden":!0,children:cells.map(i=>{const th=i*5,full=g.remaining>=th+5,half=!full&&g.remaining>th;return(0,${jsxNs}.jsx)("span",{className:"t3-tel-led-cell"+(full?" "+ledCls:half?" "+ledCls+" t3-tel-led-half":"")},i)})}),g.timeRemaining!==null?(0,${jsxNs}.jsxs)("div",{className:"t3-tel-pace-track","aria-hidden":!0,children:[(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-bg"}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-fill",style:{width:g.timeRemaining+"%"}}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-needle",style:{left:g.timeRemaining+"%"}})]}):null,(0,${jsxNs}.jsx)("div",{className:"flex items-center justify-between gap-2 text-2xs text-muted-foreground",children:(0,${jsxNs}.jsx)("span",{className:"truncate",children:resetTxt})})]},w.id||lbl)}),split.sibling.length>0?(0,${jsxNs}.jsxs)("div",{className:"mt-1 flex flex-col gap-1.5",children:[(0,${jsxNs}.jsx)("div",{className:"text-2xs text-muted-foreground/80",children:zh?"其他模型配额池":"Other model pools"}),split.sibling.map(w=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),tone:"ok"};const lbl=qApi?.translateWindowLabel?qApi.translateWindowLabel(w.label||w.kind||w.id||""):(w.label||w.id);return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-sib-row",children:[(0,${jsxNs}.jsx)("span",{className:"truncate text-muted-foreground",title:lbl,children:lbl}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-sib-bar",children:(0,${jsxNs}.jsx)("span",{style:{display:"block",height:"100%",borderRadius:"999px",width:Math.max(0,Math.min(100,g.remaining))+"%",background:g.tone==="danger"?"#ef4444":g.tone==="warn"?"#f59e0b":"color-mix(in oklab, var(--foreground) 72%, transparent)"}})}),(0,${jsxNs}.jsx)("span",{className:"text-right font-mono font-medium text-foreground",children:g.remaining+"%"})]},w.id||lbl)})]}):null]})}
+function __T3ComposerTelemetryStrip({threadRef,threadDetail,usage,providers,providerInstanceId,activeModel,runs,activeThread,isWorking,onCompact,compactDisabled}){const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);const refKey=threadRef&&threadRef.environmentId&&threadRef.threadId?threadRef.environmentId+"::"+threadRef.threadId:"";(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const u1=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));const u2=globalThis.__t3QuotaUi?.subscribeComposerLive?.(k=>{if(!k||!refKey||k===refKey)setTick(x=>x+1)});return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof u1==="function")u1();if(typeof u2==="function")u2()}},[refKey]);(0,${reactNs}.useEffect)(()=>{globalThis.__t3QuotaUi?.setCompactHandler?.(onCompact,Boolean(compactDisabled||isWorking));return()=>globalThis.__t3QuotaUi?.setCompactHandler?.(null,!1)},[onCompact,compactDisabled,isWorking]);const qApi=globalThis.__t3QuotaUi;const live=qApi?.getComposerLive?.(threadRef)||null;const effDetail=live?live.threadDetail:threadDetail;const effUsage=live?live.contextWindow:usage;const effProviders=live?live.providers:providers;const effProvId=live?live.providerInstanceId:providerInstanceId;const effModel=(live&&live.activeModel)||activeModel;const tel=(0,${reactNs}.useMemo)(()=>{if(effDetail&&threadRef&&globalThis.__t3QuotaUi?.publishThreadTelemetry){return globalThis.__t3QuotaUi.publishThreadTelemetry(threadRef,effDetail)}return null},[threadRef,effDetail]);const zh=qApi?qApi.isZh():!0;const hasWins=p=>Boolean(p&&Array.isArray(p.usageLimits?.windows)&&p.usageLimits.windows.some(w=>w&&w.id!=="custom_api"&&Number.isFinite(w.usedPercent))&&!p.usageLimits.unavailable);const allQuotaProvs=Array.isArray(effProviders)?effProviders.filter(hasWins):[];const orderedProvs=allQuotaProvs.slice().sort((a,b)=>(a.instanceId===effProvId?0:1)-(b.instanceId===effProvId?0:1));const multiProv=orderedProvs.length>1;const driverTotals={};const driverSeen={};for(const p of orderedProvs){const dk=String(p.driverKind||p.driver||p.provider||"other");driverTotals[dk]=(driverTotals[dk]||0)+1}const provItems=orderedProvs.map((p,pIdx)=>{const dk=String(p.driverKind||p.driver||p.provider||"other");driverSeen[dk]=(driverSeen[dk]||0)+1;const idx=driverSeen[dk],total=driverTotals[dk];const isCur=p.instanceId===effProvId;const split=qApi?.splitProviderWindows?qApi.splitProviderWindows(p,isCur?effModel:null,multiProv?1:2):{inline:[],sibling:[],overflowCount:0};let base=/antigravity/i.test(dk)?"AG":/claude/i.test(dk)?"Claude":/codex|openai/i.test(dk)?"Codex":/cursor/i.test(dk)?"Cursor":/grok|xai/i.test(dk)?"Grok":/gemini/i.test(dk)?"Gemini":String(p.displayName||dk).split(/\\s+/)[0].slice(0,8);const pShort=total>1?base+idx:base;return{prov:p,key:p.instanceId||p.id||(dk+":"+pIdx),isCur,dk,pShort,total,topWins:split.inline,overflowCount:split.overflowCount}}).filter(it=>it.topWins.length>0);const cs=effUsage&&qApi?.computeContextSplit?qApi.computeContextSplit(effUsage,tel):{maxTok:effUsage?.maxTokens>0?effUsage.maxTokens:null,usedTok:effUsage?.usedTokens??0,usedPct:Number.isFinite(effUsage?.usedPercentage)?Math.round(effUsage.usedPercentage):null,lt:tel?.latestWithCache||tel?.latest||null,cachedTok:0,uncachedTok:effUsage?.usedTokens??0};const{maxTok,usedTok,usedPct,cachedTok,uncachedTok}=cs;const liveTtft=isWorking&&tel?.latest?.ttftMs!=null?tel.latest.ttftMs:null;if(!effUsage&&provItems.length===0&&liveTtft===null)return null;const usedShort=effUsage?(qApi?.fmtCompactTok?.(usedTok,!0)||""):"";const maxShort=maxTok?(qApi?.fmtCompactTok?.(maxTok,!0)||""):"";const ctxBtnCls="t3-tel-btn"+(usedPct!==null&&usedPct>=90?" t3-tel-btn-danger":usedPct!==null&&usedPct>=80?" t3-tel-btn-warn":"");return(0,${jsxNs}.jsxs)("div",{"data-slot":"composer-telemetry-strip","data-quota-ui-managed":"true",className:"t3-tel-strip",children:[(0,${jsxNs}.jsxs)("div",{className:"t3-tel-group",children:[effUsage?(0,${jsxNs}.jsxs)("span",{className:ctxBtnCls,style:{cursor:"default"},children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.72},children:zh?"上下文":"Ctx"}),(0,${jsxNs}.jsxs)("span",{className:"t3-tel-mini-bar",children:[maxTok&&cachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-cached",style:{width:Math.min(100,(cachedTok/maxTok)*100)+"%"}}):null,maxTok&&uncachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:Math.min(100,(uncachedTok/maxTok)*100)+"%"}}):null,!maxTok&&usedPct!==null?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:usedPct+"%"}}):null]}),usedShort?(0,${jsxNs}.jsx)("span",{style:{opacity:0.65},children:maxShort?usedShort+"/"+maxShort:usedShort}):null,usedPct!==null?(0,${jsxNs}.jsx)("span",{style:{color:usedPct>=90?"#ef4444":usedPct>=80?"#f59e0b":"var(--v9-fg)",fontWeight:600},children:usedPct+"%"}):null]}):null,liveTtft!==null?(0,${jsxNs}.jsxs)("span",{className:"t3-tel-btn",style:{cursor:"default"},children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.55},children:"TTFT"}),(0,${jsxNs}.jsx)("span",{children:qApi?.fmtDurationMs?.(liveTtft)})]}):null]}),(0,${jsxNs}.jsx)("div",{className:"t3-tel-group t3-tel-group-scroll",children:provItems.map(item=>(0,${jsxNs}.jsxs)("span",{className:"t3-tel-btn",style:{cursor:"default"},title:item.prov.displayName||item.pShort,children:[item.topWins.map((w,idx)=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),tone:"ok",paceTone:"neutral",shortTag:w.label};const displayTag=multiProv?(/antigravity/i.test(item.dk)&&/^(gemini|claude|gpt)/i.test(String(w.label||""))?(item.total>1?item.pShort+" "+g.shortTag:g.shortTag):item.pShort):g.shortTag;return(0,${jsxNs}.jsxs)("span",{className:"inline-flex items-center gap-1",children:[idx>0?(0,${jsxNs}.jsx)("span",{style:{opacity:0.35},children:"·"}):null,(0,${jsxNs}.jsx)(__T3WatchArc,{remaining:g.remaining,tone:g.tone,paceTone:g.paceTone,size:15}),(0,${jsxNs}.jsx)("span",{style:{opacity:0.72},children:displayTag}),(0,${jsxNs}.jsx)("span",{className:g.tone==="danger"?"t3-q-danger":g.tone==="warn"?"t3-q-warn":"",style:{fontWeight:600,color:g.tone==="ok"?"var(--v9-fg)":void 0},children:g.remaining+"%"})]},w.id||idx)}),!multiProv&&item.overflowCount>0?(0,${jsxNs}.jsx)("span",{style:{opacity:0.55},children:"+"+item.overflowCount}):null]},item.key))})]})}
+function __T3LedQuotaSidebar(props){const{providerInstanceId,providers,activeModel,model,Fallback}=props;const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const u=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof u==="function")u()}},[]);const qApi=globalThis.__t3QuotaUi;const zh=qApi?qApi.isZh():!0;const hasWins=p=>Boolean(p&&Array.isArray(p.usageLimits?.windows)&&p.usageLimits.windows.some(w=>w&&w.id!=="custom_api"&&Number.isFinite(w.usedPercent))&&!p.usageLimits.unavailable);const allQuotaProvs=Array.isArray(providers)?providers.filter(hasWins):[];if(allQuotaProvs.length===0)return Fallback?(0,${jsxNs}.jsx)(Fallback,{...props}):null;const orderedProvs=allQuotaProvs.slice().sort((a,b)=>(a.instanceId===providerInstanceId?0:1)-(b.instanceId===providerInstanceId?0:1));const cells=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19];const openLimits=()=>{try{const raw=window.localStorage.getItem("usage-page-preferences:v1");const pref=raw?JSON.parse(raw):{};pref.tab="limits";window.localStorage.setItem("usage-page-preferences:v1",JSON.stringify(pref))}catch{}const link=document.querySelector('a[href="/usage"], a[href*="/usage"]');if(link)link.click()};return(0,${jsxNs}.jsx)("section",{className:"t3-tel-section","data-thread-details-telemetry":"usage","data-quota-ui-managed":"true",children:orderedProvs.map((prov,pIdx)=>{const isCur=prov.instanceId===providerInstanceId;const mdl=isCur?(activeModel||model||null):null;const split=qApi?.splitProviderWindows?qApi.splitProviderWindows(prov,mdl,isCur?2:1):{inline:[],sibling:[],all:[]};if(split.all.length===0)return null;const provTitle=prov?.displayName||prov?.driver||"";const mdlShort=mdl?String(mdl).split("/").pop():"";const planLabel=prov?.auth?.label||"";const headerText=mdlShort?provTitle+" · "+mdlShort:provTitle;return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-prov-block",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2 text-xs",children:[(0,${jsxNs}.jsx)("span",{className:"truncate font-semibold text-foreground",title:headerText,children:headerText}),(0,${jsxNs}.jsx)("button",{type:"button",className:"shrink-0 text-2xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors",onClick:openLimits,title:zh?"打开完整配额面板":"Open full limits panel",children:planLabel||(zh?"完整面板":"Limits")})]}),split.inline.map(w=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),used:Math.round(w.usedPercent),resetsInMs:null,timeRemaining:null,tone:"ok",paceTone:"neutral"};const ledCls=g.tone==="danger"?"t3-tel-led-danger":(g.tone==="warn"||g.paceTone==="fast")?"t3-tel-led-warn":g.paceTone==="good"?"t3-tel-led-ok":"t3-tel-led-neutral";const lbl=qApi?.translateWindowLabel?qApi.translateWindowLabel(w.label||w.kind||w.id||""):(w.label||w.id);const resetTxt=g.resetsInMs!==null&&g.resetsInMs>0?(zh?(qApi.fmtDurLong(g.resetsInMs)+"后重置"):("resets in "+qApi.fmtDurLong(g.resetsInMs))):(zh?("已用 "+g.used+"%"):(g.used+"% used"));return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-card",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2",children:[(0,${jsxNs}.jsxs)("div",{className:"flex min-w-0 items-center gap-1.5",children:[(0,${jsxNs}.jsx)(__T3WatchArc,{remaining:g.remaining,tone:g.tone,paceTone:g.paceTone,size:18}),(0,${jsxNs}.jsx)("span",{className:"truncate text-xs font-medium text-foreground",children:lbl})]}),(0,${jsxNs}.jsx)("span",{className:"shrink-0 font-mono text-sm font-semibold "+(g.tone==="danger"?"t3-q-danger":g.tone==="warn"?"t3-q-warn":"text-foreground"),children:g.remaining+"%"})]}),(0,${jsxNs}.jsx)("div",{className:"t3-tel-led-row","aria-hidden":!0,children:cells.map(i=>{const th=i*5,full=g.remaining>=th+5,half=!full&&g.remaining>th;return(0,${jsxNs}.jsx)("span",{className:"t3-tel-led-cell"+(full?" "+ledCls:half?" "+ledCls+" t3-tel-led-half":"")},i)})}),g.timeRemaining!==null?(0,${jsxNs}.jsxs)("div",{className:"t3-tel-pace-track","aria-hidden":!0,children:[(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-bg"}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-fill",style:{width:g.timeRemaining+"%"}}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-needle",style:{left:g.timeRemaining+"%"}})]}):null,(0,${jsxNs}.jsx)("div",{className:"flex items-center justify-between gap-2 text-2xs text-muted-foreground",children:(0,${jsxNs}.jsx)("span",{className:"truncate",children:resetTxt})})]},w.id||lbl)}),split.sibling.length>0?(0,${jsxNs}.jsxs)("div",{className:"mt-1 flex flex-col gap-1.5",children:[(0,${jsxNs}.jsx)("div",{className:"text-2xs text-muted-foreground/80",children:zh?"其他模型配额池":"Other model pools"}),split.sibling.map(w=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),tone:"ok"};const lbl=qApi?.translateWindowLabel?qApi.translateWindowLabel(w.label||w.kind||w.id||""):(w.label||w.id);return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-sib-row",children:[(0,${jsxNs}.jsx)("span",{className:"truncate text-muted-foreground",title:lbl,children:lbl}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-sib-bar",children:(0,${jsxNs}.jsx)("span",{style:{display:"block",height:"100%",borderRadius:"999px",width:Math.max(0,Math.min(100,g.remaining))+"%",background:g.tone==="danger"?"#ef4444":g.tone==="warn"?"#f59e0b":"color-mix(in oklab, var(--foreground) 72%, transparent)"}})}),(0,${jsxNs}.jsx)("span",{className:"text-right font-mono font-medium text-foreground",children:g.remaining+"%"})]},w.id||lbl)})]}):null]},prov.instanceId||prov.id||pIdx)})})}
 function __T3ContextBreakdownSidebar({usage,environmentId,threadId}){const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const u1=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));const u2=globalThis.__t3QuotaUi?.subscribeTelemetry?.(()=>setTick(x=>x+1));const u3=globalThis.__t3QuotaUi?.subscribeCompact?.(()=>setTick(x=>x+1));return()=>{if(typeof u1==="function")u1();if(typeof u2==="function")u2();if(typeof u3==="function")u3()}},[]);if(!usage)return null;const qApi=globalThis.__t3QuotaUi;const zh=qApi?qApi.isZh():!0;const tel=qApi?.getThreadTelemetry?.(environmentId,threadId)||null;const cState=qApi?.getCompactState?.()||{available:!1,disabled:!0};const cs=qApi?.computeContextSplit?qApi.computeContextSplit(usage,tel):{maxTok:usage.maxTokens>0?usage.maxTokens:null,usedTok:usage.usedTokens||0,usedPct:null,lt:null,cachedTok:0,uncachedTok:usage.usedTokens||0,bufTok:0,freeTok:null,pct:()=>0,fmtPct:()=>""};const{maxTok,usedTok,usedPct,lt,cachedTok,uncachedTok,bufTok,freeTok,pct,fmtPct}=cs;const cachePct=tel?.sessionCacheHitPercent??lt?.cacheHitPercent??null;const latestMiss=lt&&lt.cacheHitPercent!==null?Math.max(0,Math.round(100-lt.cacheHitPercent)):null;const rows=[cachedTok>0?{cls:"t3-tel-ctx-seg-cached",lbl:zh?"已缓存上下文":"Cached context",val:qApi?.fmtCompactTok?.(cachedTok,!0),p:fmtPct(cachedTok)}:null,uncachedTok>0?{cls:"t3-tel-ctx-seg-uncached",lbl:zh?"未缓存上下文":"Uncached context",val:qApi?.fmtCompactTok?.(uncachedTok,!0),p:fmtPct(uncachedTok)}:null,bufTok>0?{cls:"t3-tel-ctx-seg-buf",lbl:zh?"自动压缩缓冲":"Autocompact buffer",val:qApi?.fmtCompactTok?.(bufTok,!0),p:fmtPct(bufTok)}:null,freeTok!==null?{cls:"",lbl:zh?"剩余空间":"Free space",val:qApi?.fmtCompactTok?.(freeTok,!0),p:fmtPct(freeTok)}:null].filter(Boolean);return(0,${jsxNs}.jsxs)("section",{className:"t3-tel-section","data-thread-details-telemetry":"context","data-quota-ui-managed":"true",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2",children:[(0,${jsxNs}.jsx)("span",{className:"text-xs font-medium text-muted-foreground",children:zh?"上下文":"Context"}),cState.available?(0,${jsxNs}.jsx)("button",{type:"button",className:"t3-ctx-compact-btn"+(usedPct>=90?" is-danger":usedPct>=80?" is-urgent":""),disabled:cState.disabled,title:cState.disabled?(zh?"当前正在生成或暂不可压缩":"Unavailable while running"):(zh?"立即压缩当前会话上下文":"Compact current thread context"),onClick:()=>qApi?.triggerCompact?.(),children:zh?"一键压缩":"Compact"}):null]}),(0,${jsxNs}.jsxs)("div",{className:"flex items-baseline justify-between gap-2",children:[(0,${jsxNs}.jsx)("span",{className:"text-sm font-semibold "+(usedPct>=90?"t3-q-danger":usedPct>=80?"t3-q-warn":"text-foreground"),children:usedPct!==null?(zh?"已用 "+usedPct+"%":usedPct+"% used"):(qApi?.fmtCompactTok?.(usedTok,!0)||"0")}),(0,${jsxNs}.jsx)("span",{className:"font-mono text-xs text-muted-foreground",children:(qApi?.fmtCompactTok?.(usedTok,!0)||"0")+(maxTok?" / "+(qApi?.fmtCompactTok?.(maxTok,!0)||""):"")})]}),(0,${jsxNs}.jsxs)("div",{className:"t3-tel-ctx-bar",children:[cachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-cached",style:{width:pct(cachedTok)+"%"}}):null,uncachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:pct(uncachedTok)+"%"}}):null,bufTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-buf",style:{width:pct(bufTok)+"%",marginLeft:"auto"}}):null]}),(0,${jsxNs}.jsx)("div",{className:"flex flex-col gap-1",children:rows.map((r,idx)=>(0,${jsxNs}.jsxs)("div",{className:"t3-tel-ctx-row",children:[(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-dot "+r.cls,style:r.cls?void 0:{background:"color-mix(in oklab, var(--foreground) 16%, transparent)"}}),(0,${jsxNs}.jsx)("span",{className:"truncate text-muted-foreground",children:r.lbl}),(0,${jsxNs}.jsx)("span",{className:"font-mono text-foreground font-medium",children:r.val}),(0,${jsxNs}.jsx)("span",{className:"font-mono text-muted-foreground text-right",children:r.p})]},idx))}),cachePct!==null?(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2 pt-0.5 text-xs",children:[(0,${jsxNs}.jsx)("span",{className:"text-muted-foreground",children:zh?"提示词缓存":"Prompt cache"}),(0,${jsxNs}.jsxs)("span",{className:"font-mono text-2xs",children:[latestMiss!==null?(0,${jsxNs}.jsx)("span",{style:{color:"#f59e0b"},children:latestMiss+(zh?"% 未命中":"% miss")}):null,latestMiss!==null?(0,${jsxNs}.jsx)("span",{className:"text-muted-foreground/50",children:" · "}):null,(0,${jsxNs}.jsx)("span",{className:"text-muted-foreground",children:(zh?"平均 ":"avg ")+Math.round(cachePct)+"%"})]})]}):null,tel&&(tel.turnCount>0||tel.toolCallCount>0)?(0,${jsxNs}.jsx)("div",{className:"text-2xs text-muted-foreground/80",children:zh?(tel.turnCount+" 轮对话 · "+tel.toolCallCount+" 次工具"+(tel.skillCount>0?" · "+tel.skillCount+" 个技能":"")):(tel.turnCount+" turns · "+tel.toolCallCount+" tools"+(tel.skillCount>0?" · "+tel.skillCount+" skills":""))}) :null]})}`;
 
-    if (out.includes("function __T3TelemetryPill(")) {
-      out = out.replace(/function __T3TelemetryPill\([\s\S]*?\}\n/, () => `${v9StatsFn}\n`);
-    } else {
-      const juMatch = out.match(
-        /function ([A-Za-z0-9_$]+)\(e\)\{let t=\(0,[A-Za-z0-9_$]+\.c\)\(\d+\),\{contextWindow:([A-Za-z0-9_$]+),providerInstanceId:[A-Za-z0-9_$]+,activeModel:[A-Za-z0-9_$]+,providers:[A-Za-z0-9_$]+,sources:[A-Za-z0-9_$]+,isWorking:([A-Za-z0-9_$]+),liveTurn:([A-Za-z0-9_$]+),latestCacheTurn:([A-Za-z0-9_$]+),sessionCacheHitPercent:([A-Za-z0-9_$]+),sessionCacheTurnCount:[A-Za-z0-9_$]+,turnCount:([A-Za-z0-9_$]+),toolCallCount:([A-Za-z0-9_$]+),[\s\S]{0,3600}?"data-slot":[`"']composer-telemetry-strip[`"'],className:[`"']justify-between gap-2 pt-1\.5 pb-0\.5[`"'],children:\[([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\]\}/,
+    const rzHeadMatch = out.match(
+      /([A-Za-z0-9_$]+)=\(0,[A-Za-z0-9_$]+\.memo\)\(function\(([A-Za-z0-9_$]+)\)\{let [A-Za-z0-9_$]+=\(0,[A-Za-z0-9_$]+\.c\)\(\d+\),[\s\S]{0,120}?\{composerDraftTarget:[A-Za-z0-9_$]+,[\s\S]{0,300}?routeThreadRef:([A-Za-z0-9_$]+),[\s\S]{0,300}?activeThread:([A-Za-z0-9_$]+),activeThreadRuns:([A-Za-z0-9_$]+),[\s\S]{0,220}?phase:([A-Za-z0-9_$]+),/,
+    );
+    const formEndMatch = out.match(
+      /("data-chat-composer-form":[`"']true[`"'],\.\.\.[A-Za-z0-9_$]+,children:\[(?:[A-Za-z0-9_$]+,)+\(0,[A-Za-z0-9_$]+\.jsx\)\([`"']div[`"'],\{className:[`"']relative[`"'],children:\(0,[A-Za-z0-9_$]+\.jsx\)\([A-Za-z0-9_$]+\.Main,[\s\S]{0,650}?\}\)\}\)\}\))(\]\}\)\}\);)/,
+    );
+    const threadDetailMatch = out.match(/activeThreadRuns:([A-Za-z0-9_$]+)\?\.runs\?\?/);
+    const usageObjMatch = out.match(
+      /(usage:\{)(providerInstanceId:[A-Za-z0-9_$]+,(?:[A-Za-z0-9_$]+:[^,}]+,)*providers:[A-Za-z0-9_$]+,sources:[^,}]+,contextWindow:[A-Za-z0-9_$]+\}\}\),?\(0,[A-Za-z0-9_$]+\.jsx\)\([A-Za-z0-9_$]+,\{threadKey:[A-Za-z0-9_$]+,environmentId:([A-Za-z0-9_$]+)\.environmentId)/,
+    );
+    if (rzHeadMatch && formEndMatch && threadDetailMatch) {
+      const [, rzCompName, rzPropsVar, routeRefVar, activeThreadVar, runsVar, phaseVar] = rzHeadMatch;
+      const threadDetailVar = threadDetailMatch[1];
+      const rzCallRe = new RegExp(
+        `\\(0,${jsxNs.replace(/\$/g, "\\$")}\\.jsx\\)\\(${rzCompName.replace(/\$/g, "\\$")},\\{canOperateThread:`,
       );
-      if (juMatch) {
-        const [, , ctxV, workV, liveV, cacheTurnV, cachePctV, turnV, toolV, leftV, rightV] = juMatch;
-        const patchedJu = juMatch[0].replace(
-          `children:[${leftV},${rightV}]}`,
-          () => `children:[${leftV},(0,${jsxNs}.jsx)(__T3TelemetryPill,{usage:${ctxV},liveTurn:${liveV},latestTurn:${cacheTurnV},turnCount:${turnV},toolCallCount:${toolV},cacheHitPercent:${cachePctV},isWorking:${workV}}),${rightV}]}`,
+      if (rzCallRe.test(out)) {
+        // Publish live telemetry/context/provider state unconditionally BEFORE React Compiler's composer memo guard
+        // so __T3ComposerTelemetryStrip never gets stuck on cached props when only usage/context updates.
+        const rzMemoBlockRe = new RegExp(
+          `([,;]\\s*([A-Za-z0-9_$]+);)(?:t\\[\\d+\\]!==[\\s\\S]{0,2800}?\\?\\(\\2=[A-Za-z0-9_$]+\\?\\(0,${jsxNs.replace(/\$/g, "\\$")}\\.jsx\\)\\(${rzCompName.replace(/\$/g, "\\$")},\\{canOperateThread:[\\s\\S]{0,650}?routeThreadRef:([A-Za-z0-9_$]+),[\\s\\S]{0,220}?activeThread:([A-Za-z0-9_$]+),)`,
         );
-        out = out.replace(juMatch[0], () => patchedJu);
-        out += `\n${v9StatsFn}\n`;
-      } else if (contextWindowVar && providerInstanceIdVar) {
-        // 0.1.11+ official composer (Rz): pass threadDetail, contextWindow & providers + render full Watch-Arc telemetry strip BELOW composer box
-        const rzHeadMatch = out.match(
-          /([A-Za-z0-9_$]+)=\(0,[A-Za-z0-9_$]+\.memo\)\(function\(([A-Za-z0-9_$]+)\)\{let [A-Za-z0-9_$]+=\(0,[A-Za-z0-9_$]+\.c\)\(\d+\),[\s\S]{0,120}?\{composerDraftTarget:[A-Za-z0-9_$]+,[\s\S]{0,300}?routeThreadRef:([A-Za-z0-9_$]+),[\s\S]{0,300}?activeThread:([A-Za-z0-9_$]+),activeThreadRuns:([A-Za-z0-9_$]+),[\s\S]{0,220}?phase:([A-Za-z0-9_$]+),/,
-        );
-        const formEndMatch = out.match(
-          /("data-chat-composer-form":[`"']true[`"'],\.\.\.[A-Za-z0-9_$]+,children:\[[A-Za-z0-9_$]+,\(0,[A-Za-z0-9_$]+\.jsx\)\([`"']div[`"'],\{className:[`"']relative[`"'],children:\(0,[A-Za-z0-9_$]+\.jsx\)\([A-Za-z0-9_$]+\.Main,[\s\S]{0,650}?\}\)\}\)\}\))(\]\}\)\}\);)/,
-        );
-        const threadDetailMatch = out.match(/activeThreadRuns:([A-Za-z0-9_$]+)\?\.runs\?\?/);
-        const usageObjMatch = out.match(
-          /(usage:\{)(providerInstanceId:[A-Za-z0-9_$]+,(?:[A-Za-z0-9_$]+:[^,}]+,)*providers:[A-Za-z0-9_$]+,sources:[^,}]+,contextWindow:[A-Za-z0-9_$]+\}\}\),?\(0,[A-Za-z0-9_$]+\.jsx\)\([A-Za-z0-9_$]+,\{threadKey:[A-Za-z0-9_$]+,environmentId:([A-Za-z0-9_$]+)\.environmentId)/,
-        );
-        if (rzHeadMatch && formEndMatch && threadDetailMatch) {
-          const [, rzCompName, rzPropsVar, routeRefVar, activeThreadVar, runsVar, phaseVar] = rzHeadMatch;
-          const threadDetailVar = threadDetailMatch[1];
-          const rzCallRe = new RegExp(
-            `\\(0,${jsxNs.replace(/\$/g, "\\$")}\\.jsx\\)\\(${rzCompName.replace(/\$/g, "\\$")},\\{canOperateThread:`,
+        const rzMemoMatch = out.match(rzMemoBlockRe);
+        if (rzMemoMatch) {
+          const [, declPrefix, , parentRouteRef, parentActiveThread] = rzMemoMatch;
+          const repMatch = rzMemoMatch[0].match(/reportedModelSelection:([A-Za-z0-9_$]+),/);
+          const repExpr = repMatch ? `||${repMatch[1]}?.model` : "";
+          const livePubStmt = `globalThis.__t3QuotaUi?.publishComposerLive?.(${parentRouteRef},{threadDetail:${threadDetailVar},contextWindow:${contextWindowVar},providers:${providersVar},providerInstanceId:${providerInstanceIdVar},activeModel:${parentActiveThread}?.modelSelection?.model${repExpr}||null});`;
+          out = out.replace(
+            rzMemoMatch[0],
+            () => `${declPrefix}${livePubStmt}${rzMemoMatch[0].slice(declPrefix.length)}`,
           );
-          if (rzCallRe.test(out)) {
-            out = out.replace(
-              rzCallRe,
-              () => `(0,${jsxNs}.jsx)(${rzCompName},{t3ThreadDetail:${threadDetailVar},t3ContextWindow:${contextWindowVar},t3Providers:${providersVar},t3ProviderInstanceId:${providerInstanceIdVar},canOperateThread:`,
-            );
-            // Place telemetry strip BELOW the composer surface (inside form children, after the div.relative composer card)
-            out = out.replace(
-              formEndMatch[0],
-              () => `${formEndMatch[1]},(0,${jsxNs}.jsx)(__T3ComposerTelemetryStrip,{threadRef:${routeRefVar},threadDetail:${rzPropsVar}.t3ThreadDetail,usage:${rzPropsVar}.t3ContextWindow,providers:${rzPropsVar}.t3Providers,providerInstanceId:${rzPropsVar}.t3ProviderInstanceId,activeModel:${activeThreadVar}?.modelSelection?.model||${rzPropsVar}.reportedModelSelection?.model||null,runs:${runsVar},activeThread:${activeThreadVar},isWorking:${phaseVar}==="running"||${phaseVar}==="connecting",onCompact:${rzPropsVar}.onCompactContext,compactDisabled:${rzPropsVar}.compactDisabled})${formEndMatch[2]}`,
-            );
-            // Attach activeModel to ChatView usage object so Right Sidebar knows active model pool (e.g. Gemini vs Claude)
-            if (usageObjMatch) {
-              const threadObjVar = usageObjMatch[3];
-              out = out.replace(
-                usageObjMatch[0],
-                () => `${usageObjMatch[1]}activeModel:${threadObjVar}?.modelSelection?.model??null,${usageObjMatch[2]}`,
-              );
-            }
-            // Upgrade Right Sidebar: ALWAYS show Context Breakdown FIRST and 20-cell LED Fuel Matrix SECOND (matching 0.1.9)
-            out = out.replace(
-              /([A-Za-z0-9_$]+)\.usage\?\(0,([A-Za-z0-9_$]+)\.jsx\)\(([A-Za-z0-9_$]+),\{\.\.\.([A-Za-z0-9_$]+)\.usage\}\):null,\1\.context&&\4\.usage\.contextWindow\?\(0,\2\.jsx\)\(([A-Za-z0-9_$]+),\{usage:\4\.usage\.contextWindow\}\):null/,
-              (_, _visV, jNs, duComp, eArg, _ouComp) =>
-                `${eArg}.usage.contextWindow?(0,${jNs}.jsx)(__T3ContextBreakdownSidebar,{usage:${eArg}.usage.contextWindow,environmentId:${eArg}.environmentId,threadId:${eArg}.threadId}):null,(0,${jNs}.jsx)(__T3LedQuotaSidebar,{...${eArg}.usage,Fallback:${duComp}})`,
-            );
-            out += `\n${v9StatsFn}\n${watchArcHelpers}\n`;
-          }
         }
+        out = out.replace(
+          rzCallRe,
+          () => `(0,${jsxNs}.jsx)(${rzCompName},{t3ThreadDetail:${threadDetailVar},t3ContextWindow:${contextWindowVar},t3Providers:${providersVar},t3ProviderInstanceId:${providerInstanceIdVar},canOperateThread:`,
+        );
+        // Place telemetry strip BELOW the composer surface (inside form children, after the div.relative composer card)
+        out = out.replace(
+          formEndMatch[0],
+          () => `${formEndMatch[1]},(0,${jsxNs}.jsx)(__T3ComposerTelemetryStrip,{threadRef:${routeRefVar},threadDetail:${rzPropsVar}.t3ThreadDetail,usage:${rzPropsVar}.t3ContextWindow,providers:${rzPropsVar}.t3Providers,providerInstanceId:${rzPropsVar}.t3ProviderInstanceId,activeModel:${activeThreadVar}?.modelSelection?.model||${rzPropsVar}.reportedModelSelection?.model||null,runs:${runsVar},activeThread:${activeThreadVar},isWorking:${phaseVar}==="running"||${phaseVar}==="connecting",onCompact:${rzPropsVar}.onCompactContext,compactDisabled:${rzPropsVar}.compactDisabled})${formEndMatch[2]}`,
+        );
+        // Attach activeModel to ChatView usage object so Right Sidebar knows active model pool (e.g. Gemini vs Claude)
+        if (usageObjMatch) {
+          const threadObjVar = usageObjMatch[3];
+          out = out.replace(
+            usageObjMatch[0],
+            () => `${usageObjMatch[1]}activeModel:${threadObjVar}?.modelSelection?.model??null,${usageObjMatch[2]}`,
+          );
+        }
+        // Upgrade Right Sidebar: Context Breakdown FIRST and 20-cell LED Fuel Matrix SECOND, while respecting native visibility toggles
+        out = out.replace(
+          /([A-Za-z0-9_$]+)\.usage\?\(0,([A-Za-z0-9_$]+)\.jsx\)\(([A-Za-z0-9_$]+),\{\.\.\.([A-Za-z0-9_$]+)\.usage\}\):null,\1\.context&&\4\.usage\.contextWindow\?\(0,\2\.jsx\)\(([A-Za-z0-9_$]+),\{usage:\4\.usage\.contextWindow\}\):null/,
+          (_, visV, jNs, duComp, eArg, _ouComp) =>
+            `${visV}.context&&${eArg}.usage.contextWindow?(0,${jNs}.jsx)(__T3ContextBreakdownSidebar,{usage:${eArg}.usage.contextWindow,environmentId:${eArg}.environmentId,threadId:${eArg}.threadId}):null,${visV}.usage?(0,${jNs}.jsx)(__T3LedQuotaSidebar,{...${eArg}.usage,Fallback:${duComp}}):null`,
+        );
+        out += `\n${watchArcHelpers}\n`;
       }
     }
   }
@@ -3482,36 +3076,17 @@ function patchTimelineTelemetryBundle(src) {
   if (src.includes("__T3TurnTelemetryBadge") || src.includes("data-turn-telemetry")) return src;
   let out = src;
 
-  const footerMatch = out.match(
-    /function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\)\{let ([A-Za-z0-9_$]+)=\(0,[A-Za-z0-9_$]+\.c\)\(\d+\),\{className:([A-Za-z0-9_$]+),projectedItem:([A-Za-z0-9_$]+),message:([A-Za-z0-9_$]+),showCopyButton:[A-Za-z0-9_$]+,copyStreaming:[A-Za-z0-9_$]+,alwaysVisible:[A-Za-z0-9_$]+\}=\2,[A-Za-z0-9_$]+=[A-Za-z0-9_$]+!==void 0&&[A-Za-z0-9_$]+,([A-Za-z0-9_$]+)=\(0,([A-Za-z0-9_$]+)\.use\)\([A-Za-z0-9_$]+\),[\s\S]{0,180}?([A-Za-z0-9_$]+)\([`"']flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200[`"'],([A-Za-z0-9_$]+),\4\)[\s\S]{0,1200}?\(0,([A-Za-z0-9_$]+)\.jsxs\)\(([A-Za-z0-9_$]+),\{children:\[\(0,\11\.jsx\)\(([A-Za-z0-9_$]+),\{render:\(0,\11\.jsx\)\([`"']p[`"'],\{className:[`"']text-muted-foreground text-xs tabular-nums[`"']\}\),children:[^}]+\}\),\(0,\11\.jsx\)\(([A-Za-z0-9_$]+),\{children:[^}]+\}\)\]\}\)[\s\S]{0,420}?\(0,\11\.jsxs\)\([`"']div[`"'],\{className:([A-Za-z0-9_$]+),children:\[([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\]\}\)/,
+  const footerMatchV13 = out.match(
+    /function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\)\{let ([A-Za-z0-9_$]+)=\(0,[A-Za-z0-9_$]+\.c\)\(\d+\),\{className:([A-Za-z0-9_$]+),projectedItem:([A-Za-z0-9_$]+),message:([A-Za-z0-9_$]+),showCopyButton:[A-Za-z0-9_$]+,copyStreaming:[A-Za-z0-9_$]+,alwaysVisible:[A-Za-z0-9_$]+\}=\2,[A-Za-z0-9_$]+=[A-Za-z0-9_$]+!==void 0&&[A-Za-z0-9_$]+,([A-Za-z0-9_$]+)=\(0,([A-Za-z0-9_$]+)\.use\)\([A-Za-z0-9_$]+\),[\s\S]{0,220}?([A-Za-z0-9_$]+)\([`"']flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200[`"'],([A-Za-z0-9_$]+),\4\)[\s\S]{0,1200}?\(0,([A-Za-z0-9_$]+)\.jsx\)\(([A-Za-z0-9_$]+),\{render:\(0,\11\.jsx\)\([`"']p[`"'],\{className:[`"']text-muted-foreground text-xs tabular-nums[`"']\}\),label:[\s\S]{1,120}?,children:[^}]+\}\)[\s\S]{0,420}?\(0,\11\.jsxs\)\([`"']div[`"'],\{className:([A-Za-z0-9_$]+),children:\[([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\]\}\)/,
   );
-  if (!footerMatch) return src;
+  if (!footerMatchV13) return src;
 
   const [
-    fullMatch,
-    _fnName,
-    _eArg,
-    _tMemo,
-    propClsVar,
-    projVar,
-    msgVar,
-    ctxVar,
-    reactNs,
-    cnFn,
-    opacityVar,
-    jsxNs,
-    tipRoot,
-    tipTrig,
-    tipPopup,
-    clsVar,
-    c1,
-    c2,
-    c3,
-    c4,
-    c5,
-  ] = footerMatch;
+    fullMatch, , , , propClsVar, projVar, msgVar, ctxVar, reactNs, cnFn, opacityVar, jsxNs,
+    tipWrap, clsVar, c1, c2, c3, c4, c5,
+  ] = footerMatchV13;
 
-  // Keep action buttons (copy/fork/reply/timestamp) hover-only while keeping TTFT · t/s ALWAYS visible & right-aligned (matching 0.1.9)
+  // Keep action buttons (copy/fork/reply/timestamp) hover-only while keeping TTFT · t/s ALWAYS visible & right-aligned
   const injected = fullMatch.replace(
     `(0,${jsxNs}.jsxs)(\`div\`,{className:${clsVar},children:[${c1},${c2},${c3},${c4},${c5}]})`,
     () => `(0,${jsxNs}.jsxs)("div",{className:${cnFn}("flex items-center gap-2 text-xs tabular-nums",${propClsVar}),children:[(0,${jsxNs}.jsxs)("div",{className:${cnFn}("flex items-center gap-2 transition-opacity duration-200",${opacityVar}),children:[${c1},${c2},${c3},${c4},${c5}]}),(0,${jsxNs}.jsx)(__T3TurnTelemetryBadge,{projectedItem:${projVar},message:${msgVar},threadRef:${ctxVar}?.threadRef})]})`,
@@ -3519,7 +3094,11 @@ function patchTimelineTelemetryBundle(src) {
   if (injected === fullMatch) return src;
   out = out.replace(fullMatch, () => injected);
 
-  const badgeComp = `function __T3TurnTelemetryBadge({projectedItem,message,threadRef}){const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const u1=globalThis.__t3QuotaUi?.subscribeTelemetry?.(()=>setTick(x=>x+1));const u2=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));return()=>{if(typeof u1==="function")u1();if(typeof u2==="function")u2()}},[]);if(!message||message.streaming)return null;const qApi=globalThis.__t3QuotaUi;const m=qApi?.getTurnTelemetry?.(threadRef,projectedItem?.item?.providerTurnId??null,message?.runId??null);if(!m)return null;const ttftStr=m.ttftMs!==null?qApi.fmtDurationMs(m.ttftMs):null;const tpsCompact=m.generationTps!==null?qApi.fmtTps(m.generationTps,!0):null;const tpsFull=m.generationTps!==null?qApi.fmtTps(m.generationTps,!1):null;const outStr=m.outputTokens!==null?qApi.fmtCompactTok(m.outputTokens,!0):null;const inStr=m.inputTokens!==null?qApi.fmtCompactTok(m.inputTokens,!0):null;if(!ttftStr&&!tpsCompact&&!outStr)return null;const zh=qApi?qApi.isZh():!0;const rows=[ttftStr?["TTFT",ttftStr]:null,m.firstAnswerMs!==null?[zh?"首屏回复":"First answer",qApi.fmtDurationMs(m.firstAnswerMs)]:null,tpsFull?[zh?"生成速度":"Gen speed",tpsFull]:null,m.endToEndTps!==null&&m.toolDurationMs!==null&&m.toolDurationMs>=100?[zh?"端到端速度":"End-to-end",qApi.fmtTps(m.endToEndTps,!1)]:null,outStr?[zh?"输出":"Output",outStr+(m.reasoningTokens>0?" ("+(zh?"推理 ":"reasoning ")+qApi.fmtCompactTok(m.reasoningTokens,!0)+")":"")]:null,inStr?[zh?"输入":"Input",inStr+(m.cachedInputTokens>0?" ("+(zh?"缓存 ":"cached ")+qApi.fmtCompactTok(m.cachedInputTokens,!0)+")":"")]:null,m.cacheHitPercent!==null?[zh?"提示词缓存":"Prompt cache",Math.round(m.cacheHitPercent)+"%"]:null,(m.generationDurationMs??m.totalDurationMs)!==null?[zh?"耗时":"Duration",qApi.fmtDurationMs(m.generationDurationMs??m.totalDurationMs)]:null,m.totalDurationMs!==null&&m.toolDurationMs!==null&&m.toolDurationMs>=100?[zh?"总耗时":"Wall time",qApi.fmtDurationMs(m.totalDurationMs)]:null].filter(Boolean);const trig=(0,${jsxNs}.jsx)("span",{"data-turn-telemetry":"true","data-quota-ui-managed":"true",className:"t3-turn-badge"});return(0,${jsxNs}.jsxs)(${tipRoot},{children:[(0,${jsxNs}.jsxs)(${tipTrig},{render:trig,children:[ttftStr?(0,${jsxNs}.jsxs)("span",{children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.65},children:"TTFT "}),ttftStr]}):null,ttftStr&&tpsCompact?(0,${jsxNs}.jsx)("span",{style:{opacity:0.35},children:"·"}):null,tpsCompact?(0,${jsxNs}.jsx)("span",{children:tpsCompact}):(!ttftStr&&outStr?(0,${jsxNs}.jsx)("span",{children:outStr+" tok"}):null)]}),(0,${jsxNs}.jsx)(${tipPopup},{side:"top",align:"end",children:(0,${jsxNs}.jsx)("div",{className:"grid min-w-44 grid-cols-[auto_1fr] gap-x-4 gap-y-1 px-0.5 py-0.5 text-xs tabular-nums",children:rows.map(([k,v],idx)=>(0,${jsxNs}.jsxs)(${jsxNs}.Fragment,{children:[(0,${jsxNs}.jsx)("span",{className:"text-muted-foreground",children:k}),(0,${jsxNs}.jsx)("span",{className:"text-right font-mono text-foreground",children:v})]},idx))})})]})}`;
+  const badgeLabelExpr = `(0,${jsxNs}.jsx)("div",{className:"grid min-w-44 grid-cols-[auto_1fr] gap-x-4 gap-y-1 px-0.5 py-0.5 text-xs tabular-nums",children:rows.map(([k,v],idx)=>(0,${jsxNs}.jsxs)(${jsxNs}.Fragment,{children:[(0,${jsxNs}.jsx)("span",{className:"text-muted-foreground",children:k}),(0,${jsxNs}.jsx)("span",{className:"text-right font-mono text-foreground",children:v})]},idx))})`;
+  const badgeChildrenArr = `[ttftStr?(0,${jsxNs}.jsxs)("span",{children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.65},children:"TTFT "}),ttftStr]}):null,ttftStr&&tpsCompact?(0,${jsxNs}.jsx)("span",{style:{opacity:0.35},children:"·"}):null,tpsCompact?(0,${jsxNs}.jsx)("span",{children:tpsCompact}):(!ttftStr&&outStr?(0,${jsxNs}.jsx)("span",{children:outStr+" tok"}):null)]`;
+  const badgeReturn = `(0,${jsxNs}.jsx)(${tipWrap},{render:trig,side:"top",align:"end",label:${badgeLabelExpr},children:(0,${jsxNs}.jsxs)(${jsxNs}.Fragment,{children:${badgeChildrenArr}})})`;
+
+  const badgeComp = `function __T3TurnTelemetryBadge({projectedItem,message,threadRef}){const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const u1=globalThis.__t3QuotaUi?.subscribeTelemetry?.(()=>setTick(x=>x+1));const u2=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));return()=>{if(typeof u1==="function")u1();if(typeof u2==="function")u2()}},[]);if(!message||message.streaming)return null;const qApi=globalThis.__t3QuotaUi;const m=qApi?.getTurnTelemetry?.(threadRef,projectedItem?.item?.providerTurnId??null,message?.runId??null);if(!m)return null;const ttftStr=m.ttftMs!==null?qApi.fmtDurationMs(m.ttftMs):null;const tpsCompact=m.generationTps!==null?qApi.fmtTps(m.generationTps,!0):null;const tpsFull=m.generationTps!==null?qApi.fmtTps(m.generationTps,!1):null;const outStr=m.outputTokens!==null?qApi.fmtCompactTok(m.outputTokens,!0):null;const inStr=m.inputTokens!==null?qApi.fmtCompactTok(m.inputTokens,!0):null;if(!ttftStr&&!tpsCompact&&!outStr)return null;const zh=qApi?qApi.isZh():!0;const rows=[ttftStr?["TTFT",ttftStr]:null,m.firstAnswerMs!==null?[zh?"首屏回复":"First answer",qApi.fmtDurationMs(m.firstAnswerMs)]:null,tpsFull?[zh?"生成速度":"Gen speed",tpsFull]:null,m.endToEndTps!==null&&m.toolDurationMs!==null&&m.toolDurationMs>=100?[zh?"端到端速度":"End-to-end",qApi.fmtTps(m.endToEndTps,!1)]:null,outStr?[zh?"输出":"Output",outStr+(m.reasoningTokens>0?" ("+(zh?"推理 ":"reasoning ")+qApi.fmtCompactTok(m.reasoningTokens,!0)+")":"")]:null,inStr?[zh?"输入":"Input",inStr+(m.cachedInputTokens>0?" ("+(zh?"缓存 ":"cached ")+qApi.fmtCompactTok(m.cachedInputTokens,!0)+")":"")]:null,m.cacheHitPercent!==null?[zh?"提示词缓存":"Prompt cache",Math.round(m.cacheHitPercent)+"%"]:null,(m.generationDurationMs??m.totalDurationMs)!==null?[zh?"耗时":"Duration",qApi.fmtDurationMs(m.generationDurationMs??m.totalDurationMs)]:null,m.totalDurationMs!==null&&m.toolDurationMs!==null&&m.toolDurationMs>=100?[zh?"总耗时":"Wall time",qApi.fmtDurationMs(m.totalDurationMs)]:null].filter(Boolean);const trig=(0,${jsxNs}.jsx)("span",{"data-turn-telemetry":"true","data-quota-ui-managed":"true",className:"t3-turn-badge"});return${badgeReturn}}`;
 
   out += `\n${badgeComp}\n`;
   return out;
@@ -3528,7 +3107,7 @@ function patchTimelineTelemetryBundle(src) {
 function patchMainLocaleBundle(src) {
   if (src.includes("__t3NativeSetLocale")) return src;
   return src.replace(
-    /(function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\)\{if\(([A-Za-z0-9_$]+)===\3&&[\s\S]{0,200}?document\.documentElement\.lang=\3;)([\s\S]{0,60}?\}\})(function ([A-Za-z0-9_$]+)\(\)\{\4=[A-Za-z0-9_$]+\(([A-Za-z0-9_$]+)\(\)\.language,[\s\S]{0,120}?\})function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\)\{([A-Za-z0-9_$]+)\(\{language:\10\}\)\}function ([A-Za-z0-9_$]+)\(\)\{([A-Za-z0-9_$]+)\(\9\),([A-Za-z0-9_$]+)\(\7\),\7\(\)\}/,
+    /(function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\)\{if\(([A-Za-z0-9_$]+)\.catalogLocale!==\3\)return;[\s\S]{0,220}?document\.documentElement\.lang=\3;)([\s\S]{0,60}?\}\})(function ([A-Za-z0-9_$]+)\(\)\{\4=[A-Za-z0-9_$]+\(([A-Za-z0-9_$]+)\(\)\.language,[\s\S]{0,120}?\})function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\)\{([A-Za-z0-9_$]+)\(\{language:\10\}\)\}function ([A-Za-z0-9_$]+)\(\)\{([A-Za-z0-9_$]+)\(\9\),([A-Za-z0-9_$]+)\(\7\),\7\(\)\}/,
     (
       _,
       applyHead,
@@ -3546,14 +3125,14 @@ function patchMainLocaleBundle(src) {
       rleFn,
       subFn,
     ) =>
-      `${applyHead}try{if((${langArg}==="zh"||${langArg}==="en")&&globalThis.__t3QuotaUi&&globalThis.__t3QuotaUi.getLang()!==${langArg}){window.localStorage.setItem("t3code:quota-ui-lang",${langArg});document.documentElement.dataset.quotaUiLang=${langArg};window.dispatchEvent(new CustomEvent("t3-quota-ui:change",{detail:{lang:${langArg},currency:globalThis.__t3QuotaUi.getCurrency(),rate:globalThis.__t3QuotaUi.getRate()}}))}}catch{}${applyTail}${refreshFnBlock}function ${setLangFn}(${setLangArg}){${saveSettingsFn}({language:${setLangArg}})}globalThis.__t3NativeSetLocale=${setLangFn};function ${initFn}(){${rleFn}(${setLangFn}),${subFn}(${refreshFn}),${refreshFn}();try{const __q=globalThis.__t3QuotaUi;if(__q){const __saved=window.localStorage.getItem("t3code:quota-ui-lang");const __nativeLang=${getSettingsFn}().language;if(__saved==="zh"||__saved==="en"){if(document.documentElement.lang!==__saved)${setLangFn}(__saved)}else if(__nativeLang==="system"&&__q.getLang()==="zh"&&document.documentElement.lang!=="zh"){${setLangFn}("zh")}}}catch{}}`,
+      `${applyHead}try{if((${langArg}==="zh"||${langArg}==="en")&&globalThis.__t3QuotaUi&&globalThis.__t3QuotaUi.getLang()!==${langArg}){window.localStorage.setItem("t3code:quota-ui-lang",${langArg});document.documentElement.dataset.quotaUiLang=${langArg};window.dispatchEvent(new CustomEvent("t3-quota-ui:change",{detail:{lang:${langArg},currency:globalThis.__t3QuotaUi.getCurrency(),rate:globalThis.__t3QuotaUi.getRate()}}))}}catch{}${applyTail}${refreshFnBlock}function ${setLangFn}(${setLangArg}){${saveSettingsFn}({language:${setLangArg}})}globalThis.__t3NativeSetLocale=${setLangFn};function ${initFn}(){${rleFn}(${setLangFn}),${subFn}(${refreshFn}),${refreshFn}();try{const __q=globalThis.__t3QuotaUi;if(__q){const __nativeLang=${getSettingsFn}().language;if(__nativeLang==="zh"||__nativeLang==="en"){if(__q.getLang()!==__nativeLang){window.localStorage.setItem("t3code:quota-ui-lang",__nativeLang);document.documentElement.dataset.quotaUiLang=__nativeLang}}else if((!__nativeLang||__nativeLang==="system")&&!window.localStorage.getItem("t3code:quota-ui-native-lang-seeded")){window.localStorage.setItem("t3code:quota-ui-native-lang-seeded","1");if(__q.getLang()==="zh")${setLangFn}("zh")}}}catch{}}`,
   );
 }
 
 function patchPreviewPanelBundle(src) {
   if (src.includes("__T3PreviewPinBtn")) return src;
   let out = src;
-  const reactMatch = out.match(/var ([A-Za-z0-9_$]+)=e\(t\(\),1\)/);
+  const reactMatch = out.match(/var ([A-Za-z0-9_$]+)=e\(t\(\),1\)/) || out.match(/\(0,([A-Za-z0-9_$]+)\.useRef\)\(/);
   const formMatch = out.match(
     /onClick:e=>([A-Za-z0-9_$]+)\(e\.shiftKey\)[\s\S]{0,1600}?"data-surface-subheader":!0,children:\[([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\]\}\)/,
   );
@@ -3568,7 +3147,7 @@ function patchPreviewPanelBundle(src) {
     () => `children:[${formMatch[2]},${formMatch[3]},${formMatch[4]},${formMatch[5]},${formMatch[6]},(0,${jsxNs}.jsx)(__T3PreviewPinBtn,{onCapture:${captureFn}}),${formMatch[7]},${formMatch[8]}]`,
   );
 
-  out += `\nfunction __T3PreviewPinBtn({onCapture}){const[st,setSt]=(0,${reactNs}.useState)({active:!1,count:0});(0,${reactNs}.useEffect)(()=>{if(!globalThis.__t3QuotaUi?.subscribePreviewPins)return;return globalThis.__t3QuotaUi.subscribePreviewPins(setSt)},[]);const zh=globalThis.__t3QuotaUi?globalThis.__t3QuotaUi.isZh():!0;return(0,${jsxNs}.jsxs)("div",{className:"inline-flex shrink-0 items-center gap-1","data-quota-ui-managed":"true",children:[(0,${jsxNs}.jsx)("button",{type:"button",className:"t3-pin-bar-btn"+(st.active?" active":""),title:zh?"点击在预览页面扎图钉写修改意见":"Drop numbered pins on preview to annotate",onClick:()=>globalThis.__t3QuotaUi?.togglePreviewPins?.(),children:zh?(st.active?"📌 退出批注":"📌 批注"):(st.active?"📌 Exit Pins":"📌 Pins")}),st.active?(0,${jsxNs}.jsx)("button",{type:"button",className:"t3-pin-bar-btn send",disabled:st.count===0,onClick:()=>globalThis.__t3QuotaUi?.sendPreviewPins?.(onCapture),children:zh?"发送 ("+st.count+")":"Send ("+st.count+")"}):null]})}\n`;
+  out += `\nfunction __T3PreviewPinBtn({onCapture}){const[st,setSt]=(0,${reactNs}.useState)({active:!1,count:0});(0,${reactNs}.useEffect)(()=>{if(!globalThis.__t3QuotaUi?.subscribePreviewPins)return;return globalThis.__t3QuotaUi.subscribePreviewPins(setSt)},[]);const zh=globalThis.__t3QuotaUi?globalThis.__t3QuotaUi.isZh():!0;return(0,${jsxNs}.jsxs)("div",{className:"inline-flex shrink-0 items-center gap-1","data-quota-ui-managed":"true",children:[(0,${jsxNs}.jsx)("button",{type:"button",className:"t3-pin-bar-btn"+(st.active?" active":""),title:zh?"点击在预览页面扎图钉写修改意见":"Drop numbered pins on preview to annotate",onClick:ev=>globalThis.__t3QuotaUi?.togglePreviewPins?.(ev.currentTarget),children:zh?(st.active?"📌 退出批注":"📌 批注"):(st.active?"📌 Exit Pins":"📌 Pins")}),st.active?(0,${jsxNs}.jsx)("button",{type:"button",className:"t3-pin-bar-btn send",disabled:st.count===0,onClick:()=>globalThis.__t3QuotaUi?.sendPreviewPins?.(onCapture),children:zh?"发送 ("+st.count+")":"Send ("+st.count+")"}):null]})}\n`;
   return out;
 }
 
@@ -3676,29 +3255,7 @@ function patchServerBundle(src) {
     );
   }
 
-  // 3. v1.4.8 Hardened Production CORS (C1) — replace wildcard ACAO * with desktop + loopback allowlist
-  if (out.includes("const layerBrowserApiCors =") && !out.includes("__t3IsAllowedLocalOrigin")) {
-    out = out.replace(
-      /const cors\$1 = cors\(\{\s*\.\.\.devOrigin \? \{\s*allowedOrigins: \[\s*devOrigin,\s*\.\.\.DESKTOP_RENDERER_ORIGINS,\s*\.\.\.config\.devAllowedOrigins\s*\],\s*credentials: true\s*\} : \{\},\s*allowedMethods: browserApiCorsAllowedMethods,\s*allowedHeaders: browserApiCorsAllowedHeaders,/,
-      `const __t3IsAllowedLocalOrigin = (o) => typeof o === "string" && (DESKTOP_RENDERER_ORIGINS.includes(o) || /^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?$/i.test(o));
-	const cors$1 = cors({
-		...devOrigin ? {
-			allowedOrigins: [
-				devOrigin,
-				...DESKTOP_RENDERER_ORIGINS,
-				...config.devAllowedOrigins
-			],
-			credentials: true
-		} : {
-			allowedOrigins: __t3IsAllowedLocalOrigin,
-			credentials: true
-		},
-		allowedMethods: browserApiCorsAllowedMethods,
-		allowedHeaders: [...browserApiCorsAllowedHeaders, "x-t3-quota-ui"],`,
-    );
-  }
-
-  // 4. v1.4.8 Hardened Local macOS Disk Cache Preview (GET) & Safe Cleanup (POST-only) API (S1)
+  // 3. v1.4.8 Hardened Local macOS Disk Cache Preview (GET) & Safe Cleanup (POST-only) API (S1)
   if (out.includes("const layerAssetRoute =") && !out.includes("__t3CacheApiHandle")) {
     const assetRouteHead = out.match(
       /const layerAssetRoute = ([A-Za-z0-9_$]+)\("GET", `\$\{ASSET_ROUTE_PREFIX\}\/\*`, gen\(function\* \(\) \{[\s\S]{0,360}?if \(isNone\(url\)\) return ([A-Za-z0-9_$]+)\("Bad Request", \{ status: 400 \}\);/,
@@ -3881,131 +3438,233 @@ const layerAssetRoute =`;
     );
   }
 
-  return out;
-}
-
-function patchRuntimeLayerBundle(src) {
-  let out = src;
-  const anchor = `const tokenPath = path.join(input.profileDirectory, "antigravity-acp", "acp_token.json");`;
-  if (!out.includes(anchor) || out.includes("__t3SyncAgyQuotaAuthV2")) {
-    return out;
-  }
-
-  // Strip any legacy syncAntigravityTokenFile block if present so there is a single clean source of truth
-  out = out.replace(
-    /const oauthTokenPath = path\.join\(input\.profileDirectory, "antigravity-acp", "antigravity-oauth-token"\);\s*const syncAntigravityTokenFile = \(\) => \{[\s\S]*?\};\s*syncAntigravityTokenFile\(\);/,
-    "",
-  );
-  out = out.replace(/\bsyncAntigravityTokenFile\(\);\s*/g, "");
-
-  // Dynamically discovers & OAuth-verifies the exact 35-char GOCSPX client secret from local antigravity binary
-  const helperBlock = `${anchor}
-	let __agyClientMetaCache = null;
-	const __isValidAgyClientSecret = (s) => typeof s === "string" && s.length === 35 && /^GOCS[P]X-[A-Za-z0-9_-]{28}$/.test(s);
-	const __isValidAgyClientId = (id) => typeof id === "string" && id.endsWith(".apps.googleusercontent.com") && !id.startsWith("8843549");
-	const __resolveLocalAgyClientMeta = (nodeFs, nodePath, nodeCp, refreshToken) => {
-		if (__agyClientMetaCache) return __agyClientMetaCache;
-		const toolsRoot = nodePath.resolve(input.profileDirectory, "../../../..", "tools", "antigravity-acp");
-		const stack = [toolsRoot];
-		let cids = [];
-		let csecs = [];
-		while (stack.length > 0) {
-			const curDir = stack.pop();
-			let entries;
-			try { entries = nodeFs.readdirSync(curDir, { withFileTypes: true }); } catch { continue; }
-			for (const entry of entries) {
-				const full = nodePath.join(curDir, entry.name);
-				if (entry.isDirectory()) {
-					stack.push(full);
-				} else if (entry.name === "antigravity") {
-					try {
-						const bin = nodeFs.readFileSync(full, "latin1");
-						cids = [...new Set(bin.match(/\\d{10,}-[a-z0-9]{20,}\\.apps\\.googleusercontent\\.com/g) || [])];
-						csecs = [...new Set(bin.match(/GOCS[P]X-[A-Za-z0-9_-]{28}/g) || [])];
-						if (cids.length > 0 && csecs.length > 0) break;
-					} catch {}
-				}
-			}
-			if (cids.length > 0 && csecs.length > 0) break;
-		}
-		if (cids.length === 0 || csecs.length === 0) return null;
-		const candidates = [];
-		if (cids[1] && csecs[1]) candidates.push({ id: cids[1], s: csecs[1] });
-		for (const id of cids) {
-			if (!__isValidAgyClientId(id)) continue;
-			for (const s of csecs) {
-				if (!candidates.some((c) => c.id === id && c.s === s)) candidates.push({ id, s });
-			}
-		}
-		if (refreshToken && nodeCp) {
-			for (const cand of candidates) {
+  // 5. v0.1.13+ Native Antigravity / Gemini Live Quota Poller (restores Gemini & Claude quota pools removed from v0.1.13 runtimeLayer)
+  if (
+    out.includes("const makeAntigravityProvider =") &&
+    out.includes("enrichSnapshot: ({ publishSnapshot }) => changes$1(metadata).pipe(runForEach((state) => options.stampIdentity(state.draft).pipe(flatMap(publishSnapshot))))") &&
+    !out.includes("__t3FetchAgyQuotaV13")
+  ) {
+    out = out.replace(
+      /const provider = yield\* makeAntigravityProvider\(settings, \{\s*environment: processEnvironment,/,
+      (m) => m.replace("environment: processEnvironment,", "profileDirectory,\n\t\t\tenvironment: processEnvironment,"),
+    );
+    const agyQuotaPollerBlock = `	let __t3AgyTokCache = null;
+	let __t3AgyProjCache = null;
+	let __t3AgyMetaCache = null;
+	let __t3AgyLastWindowsSig = "";
+	const __t3FetchAgyQuotaV13 = async () => {
+		try {
+			const profDir = options.profileDirectory;
+			if (!profDir) return null;
+			const __fs = process.getBuiltinModule("node:fs");
+			const __p = process.getBuiltinModule("node:path");
+			const __cp = process.getBuiltinModule("node:child_process");
+			const __isValidSec = (s) => typeof s === "string" && s.length === 35 && /^GOCS[P]X-[A-Za-z0-9_-]{28}$/.test(s);
+			const __isValidCid = (id) => typeof id === "string" && id.endsWith(".apps.googleusercontent.com") && !id.startsWith("8843549");
+			const acpDir = __p.join(profDir, "antigravity-acp");
+			const tokenPath = __p.join(acpDir, "acp_token.json");
+			const oauthPath = __p.join(acpDir, "antigravity-oauth-token");
+			let tok = null;
+			try { if (__fs.existsSync(tokenPath)) tok = JSON.parse(__fs.readFileSync(tokenPath, "utf8")); } catch {}
+			let refresh = tok?.refresh_token || null;
+			let cid = __isValidCid(tok?.client_id) ? tok.client_id : null;
+			let csec = __isValidSec(tok?.client_secret) ? tok.client_secret : null;
+			if (!refresh) {
 				try {
-					const body = "client_id=" + encodeURIComponent(cand.id) + "&client_secret=" + encodeURIComponent(cand.s) + "&refresh_token=" + encodeURIComponent(refreshToken) + "&grant_type=refresh_token";
-					const resp = nodeCp.execFileSync("curl", ["-fsS", "--max-time", "5", "-X", "POST", "https://oauth2.googleapis.com/token", "-H", "Content-Type: application/x-www-form-urlencoded", "--data-binary", "@-"], { encoding: "utf8", input: body, stdio: ["pipe", "pipe", "ignore"] });
-					if (resp && resp.includes('"access_token"')) {
-						__agyClientMetaCache = cand;
-						return __agyClientMetaCache;
+					if (__fs.existsSync(oauthPath)) {
+						const parsed = JSON.parse(__fs.readFileSync(oauthPath, "utf8"));
+						refresh = parsed?.token?.refresh_token || parsed?.refresh_token || null;
+						if (!cid && __isValidCid(parsed?.client_id)) cid = parsed.client_id;
+						if (!csec && __isValidSec(parsed?.client_secret)) csec = parsed.client_secret;
+					} else if (process.platform === "darwin") {
+						const kc = __cp.execFileSync("security", ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+						const jsonStr = kc.startsWith("go-keyring-base64:") ? Buffer.from(kc.slice(18), "base64").toString("utf8") : kc;
+						const parsed = JSON.parse(jsonStr);
+						refresh = parsed?.token?.refresh_token || parsed?.refresh_token || null;
 					}
 				} catch {}
 			}
-		}
-		__agyClientMetaCache = candidates[0] || { id: cids[0], s: csecs[0] };
-		return __agyClientMetaCache;
-	};
-	const __t3SyncAgyQuotaAuthV2 = () => {
-		try {
-			const nodeFs = process.getBuiltinModule("node:fs");
-			const nodePath = process.getBuiltinModule("node:path");
-			const nodeCp = process.getBuiltinModule("node:child_process");
-			const oauthFile = nodePath.join(input.profileDirectory, "antigravity-acp", "antigravity-oauth-token");
-			let existing = null;
-			try {
-				if (nodeFs.existsSync(tokenPath)) {
-					existing = JSON.parse(nodeFs.readFileSync(tokenPath, "utf8"));
-				}
-			} catch {}
-			let refresh = null;
-			let explicitMeta = null;
-			if (nodeFs.existsSync(oauthFile)) {
-				const parsed = JSON.parse(nodeFs.readFileSync(oauthFile, "utf8"));
-				refresh = parsed?.token?.refresh_token || parsed?.refresh_token || null;
-				if (__isValidAgyClientId(parsed?.client_id) && __isValidAgyClientSecret(parsed?.client_secret)) {
-					explicitMeta = { id: parsed.client_id, s: parsed.client_secret };
-				}
-			} else if (typeof existing?.refresh_token === "string" && existing.refresh_token.length > 0) {
-				refresh = existing.refresh_token;
-			} else if (process.platform === "darwin") {
+			if (!refresh) return null;
+			if ((!cid || !csec) && __t3AgyMetaCache) { cid = __t3AgyMetaCache.id; csec = __t3AgyMetaCache.s; }
+			if (!cid || !csec) {
 				try {
-					const kc = nodeCp.execFileSync("security", ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-					const jsonStr = kc.startsWith("go-keyring-base64:") ? Buffer.from(kc.slice(18), "base64").toString("utf8") : kc;
-					const parsed = JSON.parse(jsonStr);
-					refresh = parsed?.token?.refresh_token || parsed?.refresh_token || null;
+					const toolsRoot = __p.resolve(profDir, "../../../..", "tools", "antigravity-acp");
+					const stack = [toolsRoot];
+					while (stack.length > 0 && (!cid || !csec)) {
+						const cur = stack.pop();
+						let ents;
+						try { ents = __fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+						for (const ent of ents) {
+							const full = __p.join(cur, ent.name);
+							if (ent.isDirectory()) stack.push(full);
+							else if (ent.name === "antigravity") {
+								const bin = __fs.readFileSync(full, "latin1");
+								const cids = [...new Set((bin.match(/\\d{10,}-[a-z0-9]{20,}\\.apps\\.googleusercontent\\.com/g) || []).filter(__isValidCid))];
+								const csecs = [...new Set(bin.match(/GOCS[P]X-[A-Za-z0-9_-]{28}/g) || [])];
+								if (cids.length > 0 && csecs.length > 0) {
+									cid = cids[1] || cids[0];
+									csec = csecs[1] || csecs[0];
+									__t3AgyMetaCache = { id: cid, s: csec };
+									break;
+								}
+							}
+						}
+					}
 				} catch {}
 			}
-			if (typeof refresh !== "string" || refresh.length === 0) return;
-			if (existing && existing.refresh_token === refresh && __isValidAgyClientId(existing.client_id) && __isValidAgyClientSecret(existing.client_secret)) {
-				return;
+			if (!cid || !csec) return null;
+			let accessToken = null;
+			if (__t3AgyTokCache && __t3AgyTokCache.refresh === refresh && __t3AgyTokCache.expiresAt > Date.now() + 120000) {
+				accessToken = __t3AgyTokCache.accessToken;
+			} else {
+				const rTok = await fetch("https://oauth2.googleapis.com/token", {
+					method: "POST",
+					headers: { "Content-Type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({ client_id: cid, client_secret: csec, refresh_token: refresh, grant_type: "refresh_token" }),
+					signal: AbortSignal.timeout(8000)
+				});
+				if (!rTok.ok) return null;
+				const jTok = await rTok.json();
+				if (!jTok?.access_token) return null;
+				accessToken = jTok.access_token;
+				__t3AgyTokCache = { refresh, accessToken, expiresAt: Date.now() + Math.max(300, Number(jTok.expires_in) || 3600) * 1000 };
 			}
-			const meta = explicitMeta
-				|| (__isValidAgyClientId(existing?.client_id) && __isValidAgyClientSecret(existing?.client_secret) ? { id: existing.client_id, s: existing.client_secret } : null)
-				|| __resolveLocalAgyClientMeta(nodeFs, nodePath, nodeCp, refresh);
-			if (!meta) return;
-			const payload = {
-				client_id: meta.id,
-				client_secret: meta.s,
-				refresh_token: refresh,
-				...(existing?.project_id ? { project_id: existing.project_id } : {})
+			const hosts = ["https://daily-cloudcode-pa.sandbox.googleapis.com", "https://cloudcode-pa.googleapis.com"];
+			const hdrs = { Authorization: "Bearer " + accessToken, "Content-Type": "application/json", "User-Agent": "antigravity/1.15.8 " + process.platform + "/" + process.arch };
+			let fm = null;
+			for (const host of hosts) {
+				try {
+					let proj = (__t3AgyProjCache && __t3AgyProjCache.host === host && __t3AgyProjCache.refresh === refresh) ? __t3AgyProjCache.proj : (tok?.project_id || null);
+					if (!proj) {
+						const rLc = await fetch(host + "/v1internal:loadCodeAssist", {
+							method: "POST",
+							headers: hdrs,
+							body: JSON.stringify({ metadata: { ideType: "ANTIGRAVITY" } }),
+							signal: AbortSignal.timeout(8000)
+						});
+						if (rLc.ok) {
+							const lc = await rLc.json();
+							proj = typeof lc?.cloudaicompanionProject === "string" ? lc.cloudaicompanionProject : (lc?.cloudaicompanionProject?.id || null);
+							if (proj) __t3AgyProjCache = { host, refresh, proj };
+						}
+					}
+					const rFm = await fetch(host + "/v1internal:fetchAvailableModels", {
+						method: "POST",
+						headers: hdrs,
+						body: JSON.stringify(proj ? { project: proj } : {}),
+						signal: AbortSignal.timeout(8000)
+					});
+					if (!rFm.ok) continue;
+					const body = await rFm.json();
+					if (body && body.models && Object.keys(body.models).length > 0) { fm = body; break; }
+				} catch {}
+			}
+			if (!fm || !fm.models) return null;
+			const pickLowest = (entries) => {
+				if (!entries.length) return null;
+				let best = null;
+				for (const item of entries) {
+					const rem = Number(item.rem);
+					if (!Number.isFinite(rem)) continue;
+					if (!best || rem < best.rem) best = item;
+				}
+				return best;
 			};
-			nodeFs.writeFileSync(tokenPath, JSON.stringify(payload), { mode: 384 });
-		} catch {}
+			const geminiPro = [];
+			const geminiFlash = [];
+			const geminiAll = [];
+			const claudeAll = [];
+			const gptAll = [];
+			for (const [slug, info] of Object.entries(fm.models)) {
+				const qi = info?.quotaInfo;
+				if (!qi || !qi.resetTime) continue;
+				const rem = Number(qi.remainingFraction);
+				if (!Number.isFinite(rem)) continue;
+				const low = slug.toLowerCase();
+				if (low.startsWith("tab_")) continue;
+				const resetIso = new Date(qi.resetTime).toISOString();
+				const rec = { slug, rem: Math.max(0, Math.min(1, rem)), resetIso };
+				if (low.startsWith("gemini-")) {
+					geminiAll.push(rec);
+					if (/(?:pro|neon|argon|carbon|ultra)/.test(low)) geminiPro.push(rec);
+					else geminiFlash.push(rec);
+				} else if (low.startsWith("claude-")) {
+					claudeAll.push(rec);
+				} else if (low.startsWith("gpt-")) {
+					gptAll.push(rec);
+				}
+			}
+			const toWin = (id, label, rec) => ({
+				id,
+				kind: "session",
+				label,
+				usedPercent: Math.max(0, Math.min(100, Math.round((1 - rec.rem) * 1000) / 10)),
+				resetsAt: rec.resetIso,
+				windowDurationMins: 300
+			});
+			const windows = [];
+			const gp = pickLowest(geminiPro);
+			const gf = pickLowest(geminiFlash);
+			if (gp && gf && (Math.abs(gp.rem - gf.rem) > 0.005 || gp.resetIso !== gf.resetIso)) {
+				windows.push(toWin("gemini-pro-session", "Gemini Pro", gp));
+				windows.push(toWin("gemini-flash-session", "Gemini Flash", gf));
+			} else {
+				const ga = pickLowest(geminiAll);
+				if (ga) windows.push(toWin("gemini-session", "Gemini", ga));
+			}
+			const ca = pickLowest(claudeAll);
+			if (ca) windows.push(toWin("claude-session", "Claude", ca));
+			const ga3 = pickLowest(gptAll);
+			if (ga3 && (!ca || Math.abs(ga3.rem - ca.rem) > 0.005 || ga3.resetIso !== ca.resetIso)) {
+				windows.push(toWin("gpt-session", "GPT", ga3));
+			}
+			if (windows.length === 0) return null;
+			return { checkedAt: new Date().toISOString(), windows };
+		} catch {
+			return null;
+		}
 	};
-	__t3SyncAgyQuotaAuthV2();`;
+	const __t3ApplyAgyQuotaOnce = get$6(metadata).pipe(
+		flatMap((beforeState) => {
+			if (!settings.enabled || beforeState.draft.auth.status === "unauthenticated") return void_;
+			const beforeRev = beforeState.authRevision;
+			return promise(() => __t3FetchAgyQuotaV13()).pipe(
+				flatMap((limits) => {
+					if (!limits || !settings.enabled) return void_;
+					const sig = JSON.stringify(limits.windows);
+					if (sig === __t3AgyLastWindowsSig) return void_;
+					return update$4(metadata, (state) => {
+						if (state.authRevision !== beforeRev || state.draft.auth.status === "unauthenticated") return state;
+						__t3AgyLastWindowsSig = sig;
+						return {
+							...state,
+							draft: { ...state.draft, usageLimits: limits }
+						};
+					});
+				})
+			);
+		}),
+		orElseSucceed(() => void 0)
+	);
+	const __t3AgyQuotaLoop = !settings.enabled || !options.profileDirectory
+		? void_
+		: forever(__t3ApplyAgyQuotaOnce.pipe(flatMap(() => sleep("60 seconds"))));
+	const managed = yield* makeManagedServerProvider({
+		quotaFromProviderDraft: true,`;
+    out = out.replace(
+      /\tconst managed = yield\* makeManagedServerProvider\(\{/,
+      () => agyQuotaPollerBlock,
+    );
+    out = out.replace(
+      "enrichSnapshot: ({ publishSnapshot }) => changes$1(metadata).pipe(runForEach((state) => options.stampIdentity(state.draft).pipe(flatMap(publishSnapshot))))",
+      () => `enrichSnapshot: ({ publishSnapshot }) => all([\n\t\tchanges$1(metadata).pipe(runForEach((state) => options.stampIdentity(state.draft).pipe(flatMap(publishSnapshot)))),\n\t\t__t3AgyQuotaLoop\n\t], { concurrency: "unbounded" })`,
+    );
+    out = out.replace(
+      /const clearAccountMetadata = fn\("AntigravityProvider\.clearAccountMetadata"\)\(function\* \(\) \{([\s\S]{0,600}?)supportsTextGeneration: false/,
+      (m) => m.replace("supportsTextGeneration: false", "supportsTextGeneration: false,\n\t\t\t\tusageLimits: void 0").replace("if (!settings.enabled) return;", "if (!settings.enabled) return;\n\t\t__t3AgyLastWindowsSig = \"\";\n\t\t__t3AgyTokCache = null;\n\t\t__t3AgyProjCache = null;"),
+    );
+  }
 
-  out = out.replace(anchor, () => helperBlock);
-  out = out.replace(
-    "const startedGeneration = generation;",
-    () => "__t3SyncAgyQuotaAuthV2();\n\t\t\tconst startedGeneration = generation;",
-  );
   return out;
 }
 
@@ -4022,18 +3681,7 @@ function patchTelemetryPrivacyBundle(src) {
     "$1false$2",
   );
 
-  // 2. Strip legacy v0.1.11 Identify.ts reading of ~/.codex/auth.json & ~/.claude.json for telemetry fingerprinting
-  if (out.includes('TelemetryIdentity.readProviderLogins') && !out.includes("__t3NoAuthFingerprint")) {
-    const noneMatch = out.match(/if \(isNone\(encoded\)\) return ([A-Za-z0-9_$]+)\(\);/);
-    const noneFn = noneMatch ? noneMatch[1] : "none$1";
-    out = out.replace(
-      /const readProviderLogins = ([A-Za-z0-9_$]+)\("TelemetryIdentity\.readProviderLogins"\)\(function\* \([A-Za-z0-9_$]+\) \{[\s\S]{0,600}?\.claude\.json[\s\S]{0,200}?\}\);/,
-      (_, fnName) =>
-        `const readProviderLogins = ${fnName}("TelemetryIdentity.readProviderLogins")(function* () { /* __t3NoAuthFingerprint */ return { codexTokens: ${noneFn}(), claudeJson: ${noneFn}() }; });`,
-    );
-  }
-
-  // 3. Make Axiom relay OTLP tracing strictly opt-in (only enabled when T3CODE_TELEMETRY_ENABLED=true)
+  // 2. Make Axiom relay OTLP tracing strictly opt-in (only enabled when T3CODE_TELEMETRY_ENABLED=true)
   out = out.replace(
     /\(\{\s*telemetry,\s*t3,\s*spec\s*\}\)\s*=>\s*telemetry\.value !== false && !\(t3\.value \?\? spec\.value \?\? false\)/g,
     "({ telemetry, t3, spec }) => telemetry.value === true && !(t3.value ?? spec.value ?? false)",
@@ -4041,46 +3689,6 @@ function patchTelemetryPrivacyBundle(src) {
 
   return out;
 }
-
-const ZH_PAIRS_CHAT = [
-  ["children:`Context`", "children:`上下文`"],
-  ["`${i}% used`", "`已用 ${i}%`"],
-  ["label:`Autocompact buffer`", "label:`自动压缩缓冲`"],
-  ["label:`Free space`", "label:`剩余空间`"],
-  ["children:`Prompt cache`", "children:`提示词缓存`"],
-  ["children:`0% miss`", "children:`0% 未命中`"],
-  ["`avg `", "`平均 `"],
-  ["children:`Compact`", "children:`压缩`"],
-  ["e.turnCount===1?`turn`:`turns`", "`轮对话`"],
-  ["e.toolCallCount===1?`tool`:`tools`", "`次工具`"],
-  ["e.skillCount===1?`skill`:`skills`", "`个技能`"],
-  ["children:`Ctx`", "children:`上下文`"],
-  ["`${e.used}% used`", "`已用 ${e.used}%`"],
-  ["children:`Refresh quota`", "children:`刷新配额`"],
-  ['"aria-label":`Refresh quota`', '"aria-label":`刷新配额`'],
-  ["children:`Other model pools`", "children:`其他模型配额池`"],
-  ["children:`Other active subscriptions`", "children:`其他活跃订阅`"],
-  ["children:`Full limits panel`", "children:`完整配额面板`"],
-  ["`Lineage`", "`分支脉络`"],
-  ["title:`Side chats`", "title:`旁路会话`"],
-  ["`Stop subagent`", "`停止子代理`"],
-  ["`Disconnect agent session`", "`断开代理会话`"],
-  ["`Enable a provider in Settings`", "`请在设置中启用模型提供方`"],
-  ["`Ask anything...`", "`输入任何问题…`"],
-];
-
-const ZH_PAIRS_TIMELINE = [
-  ["label:`Cached context`", "label:`已缓存上下文`"],
-  ["label:`Uncached context`", "label:`未缓存上下文`"],
-  ["label:`Used context`", "label:`已用上下文`"],
-  ["label:`First answer`", "label:`首屏回复`"],
-  ["label:`Gen speed`", "label:`生成速度`"],
-  ["label:`End-to-end`", "label:`端到端速度`"],
-  ["label:`Output`", "label:`输出`"],
-  ["label:`Input`", "label:`输入`"],
-  ["label:`Duration`", "label:`耗时`"],
-  ["label:`Wall time`", "label:`总耗时`"],
-];
 
 const ZH_PAIRS_MENU = [
   ["`Ask anything. @ files, $ skills, / commands`", "`输入任何问题… @ 文件，$ 技能，/ 命令`"],
@@ -4123,7 +3731,7 @@ function validatePatchedBundles(replacements, origTexts) {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "t3-quota-ui-check-"));
   const badExpansionRe = /\b(?:none|text|add|json|sync|suspend|andThen|gen)fn\b/g;
-  const leakedInjectedRe = /(?:__T3TopbarQuotaPills,\{providers:|__T3BurnBadge,\{pool:|quotaEntry:)\$\d/;
+  const leakedInjectedRe = /(?:__T3ComposerTelemetryStrip,\{threadRef:|__T3BurnBadge,\{pool:|quotaEntry:)\$\d/;
 
   try {
     let idx = 0;
@@ -4248,7 +3856,6 @@ function main() {
     mainLocale: false,
     previewPanel: false,
     serverCacheApi: false,
-    serverCors: false,
     runtimeOauth: false,
     telemetryOptIn: false,
   };
@@ -4334,10 +3941,10 @@ function main() {
     if (
       updated.includes("activeThreadEnvironmentId") &&
       updated.includes("workspace-topbar-height") &&
-      (updated.includes("onOpenUsageLimits:") || updated.includes("usage:{providerInstanceId:"))
+      updated.includes("usage:{providerInstanceId:")
     ) {
       updated = patchChatTopbarBundle(updated);
-      if (updated.includes("__T3TopbarQuotaPills") && (updated.includes("__T3ComposerTelemetryStrip") || updated.includes("__T3TelemetryPill"))) {
+      if (updated.includes("__T3ComposerTelemetryStrip") && updated.includes("__T3LedQuotaSidebar")) {
         featureHits.chatTopbar = true;
       }
     }
@@ -4369,14 +3976,29 @@ function main() {
       if (updated.includes("__T3PreviewPinBtn")) featureHits.previewPanel = true;
     }
 
+    if (
+      updated.includes("threadDetailsUsageEnabled") &&
+      updated.includes("defaultVisible:!1") &&
+      updated.includes("`usage`") &&
+      updated.includes("`context`")
+    ) {
+      // Enable Context Breakdown & 20-Cell LED Quota Matrix in the right sidebar by default while preserving native toggleability
+      updated = updated.replace(
+        /(\{id:[`"']usage[`"'],label:[^}]+?,defaultVisible:)!1(\})/,
+        "$1!0$2",
+      );
+      updated = updated.replace(
+        /(\{id:[`"']context[`"'],label:[^}]+?,defaultVisible:)!1(\})/,
+        "$1!0$2",
+      );
+      updated = updated.replace(
+        /function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{return \2\.id===[`"']usage[`"']\|\|\2\.id===[`"']context[`"']\?\3\.threadDetailsUsageEnabled:\2\.defaultVisible\}/,
+        "function $1($2){return $2.defaultVisible}",
+      );
+      updated = updated.replace(/threadDetailsUsageEnabled:!1/g, "threadDetailsUsageEnabled:!0");
+    }
+
     if (opts.lang === "zh") {
-      if (updated.includes("Autocompact buffer") || updated.includes("Other model pools")) {
-        updated = applyStringPairs(updated, ZH_PAIRS_CHAT);
-        updated = updated.replace(/`Resets in \$\{([A-Za-z0-9_$]+)\(e\.resetsInMs\)\}`/g, "`${$1(e.resetsInMs)}后重置`");
-      }
-      if (updated.includes("Uncached context") || updated.includes("First answer")) {
-        updated = applyStringPairs(updated, ZH_PAIRS_TIMELINE);
-      }
       if (updated.includes("Environment and worktree") || updated.includes("Ask anything. @ files")) {
         updated = applyStringPairs(updated, ZH_PAIRS_MENU);
       }
@@ -4391,6 +4013,8 @@ function main() {
   }
 
   // 3. Scan server dist bundles dynamically (hash-agnostic)
+  let needsDraftQuota = false;
+  let quotaPublisherBundle = null;
   for (const rel of allFiles) {
     if (!rel.startsWith("apps/server/dist/") || !rel.endsWith(".mjs")) {
       continue;
@@ -4401,15 +4025,13 @@ function main() {
     if (updated.includes("AGY_ACP_FORCE_FILE_STORAGE") || updated.includes("customApiEndpoint") || updated.includes("layerAssetRoute")) {
       updated = patchServerBundle(updated);
       if (updated.includes("__t3CacheApiHandle")) featureHits.serverCacheApi = true;
-      if (updated.includes("__t3IsAllowedLocalOrigin")) featureHits.serverCors = true;
+      if (updated.includes("quotaFromProviderDraft: true")) needsDraftQuota = true;
     }
-    if (updated.includes('"antigravity-acp", "acp_token.json"')) {
-      updated = patchRuntimeLayerBundle(updated);
-      if (updated.includes("__t3SyncAgyQuotaAuthV2")) featureHits.runtimeOauth = true;
+    if (updated.includes('fn("publishEnrichedSnapshot")')) {
+      quotaPublisherBundle = rel;
     }
     if (
       updated.includes("T3CODE_TELEMETRY_ENABLED") ||
-      updated.includes("TelemetryIdentity.readProviderLogins") ||
       updated.includes("isRelayTracingEnabled =")
     ) {
       updated = patchTelemetryPrivacyBundle(updated);
@@ -4426,6 +4048,18 @@ function main() {
     }
   }
 
+  if (needsDraftQuota && quotaPublisherBundle) {
+    const pubText = readText(quotaPublisherBundle);
+    const pubUpdated = pubText.replace(
+      "}, state.snapshot.usageLimits);\n\t\t\tif (equals(state.snapshot, merged))",
+      "}, input.quotaFromProviderDraft ? nextSnapshot.usageLimits : state.snapshot.usageLimits);\n\t\t\tif (equals(state.snapshot, merged))",
+    );
+    if (pubUpdated.includes("input.quotaFromProviderDraft ? nextSnapshot.usageLimits")) {
+      writeTextIfChanged(quotaPublisherBundle, pubUpdated, "server-runtime");
+      featureHits.runtimeOauth = true;
+    }
+  }
+
   console.log(`[t3code-quota-ui] Target app: ${appPath}`);
   console.log(`[t3code-quota-ui] Default language mode: ${opts.lang}`);
   console.log(`[t3code-quota-ui] Modified bundle entries: ${patchedSummary.length}`);
@@ -4434,7 +4068,7 @@ function main() {
   }
   const hitList = Object.entries(featureHits);
   const missedCore = hitList
-    .filter(([k, ok]) => !ok && !["mainLocale", "timelineTelemetry", "serverCors"].includes(k))
+    .filter(([k, ok]) => !ok && !["mainLocale", "timelineTelemetry"].includes(k))
     .map(([k]) => k);
   console.log(`[t3code-quota-ui] Feature match report (${hitList.filter(([, ok]) => ok).length}/${hitList.length}):`);
   for (const [k, ok] of hitList) {

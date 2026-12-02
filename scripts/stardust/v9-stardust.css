@@ -423,70 +423,6 @@ html[data-t3-perm-switching="1"] [role="menu"]:has([data-composer-permissions]) 
   background: var(--v9-fill-hover) !important;
 }
 
-/* ==================== V9 Centered Magnetic-Spring Session Stats Pill ==================== */
-[data-v9-stats-cluster] {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 4px;
-  border-radius: 999px;
-  border: 0.5px solid var(--v9-line);
-  background: var(--v9-glass-strong);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
-}
-[data-v9-stats-dock-pill] {
-  position: absolute;
-  top: 2px;
-  height: calc(100% - 4px);
-  left: 0;
-  width: 0;
-  border-radius: 999px;
-  background: var(--v9-fill-hover);
-  opacity: 0;
-  pointer-events: none;
-  transition: transform 280ms var(--v9-spring), width 280ms var(--v9-spring), opacity 180ms ease;
-}
-[data-v9-stats-trig] {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font-size: 11.2px;
-  line-height: 1.4;
-  color: var(--v9-fg-2);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  transition: color 160ms ease;
-}
-[data-v9-stats-trig]:hover {
-  color: var(--v9-fg);
-}
-[data-v9-stats-dot] {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--v9-ok);
-}
-[data-v9-stats-dot][data-running="true"] {
-  background: var(--v9-ac);
-}
-[data-v9-stats-sep] {
-  width: 1px;
-  height: 11px;
-  background: var(--v9-line);
-  margin: 0 2px;
-  flex-shrink: 0;
-}
-
 /* ==================== V9 Composer Pill Bar & Vibrant Orange Send Button ==================== */
 button[data-chat-composer-transition-actions="true"]:not(:disabled) {
   background: linear-gradient(135deg, #ff6b2b 0%, #ff5a1f 55%, #ea580c 100%) !important;
@@ -630,7 +566,7 @@ button[data-chat-composer-transition-actions="true"]:not(:disabled):hover {
   background: var(--v9-surface-2);
 }
 
-/* ==================== Topbar Pill Per-Provider Quota Popover ==================== */
+/* ==================== Floating Popover Shell (FX Rate Popover) ==================== */
 .t3-topbar-pop {
   position: fixed;
   z-index: 95;
@@ -675,100 +611,6 @@ button[data-chat-composer-transition-actions="true"]:not(:disabled):hover {
   color: var(--v9-fg-2);
   flex-shrink: 0;
 }
-.t3-topbar-pop-close {
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
-  border: 0;
-  background: transparent;
-  color: var(--v9-fg-3);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-grid;
-  place-items: center;
-}
-.t3-topbar-pop-close:hover {
-  background: var(--v9-fill);
-  color: var(--v9-fg);
-}
-.t3-topbar-pop-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1 1 auto;
-  min-height: 0;
-  max-height: 360px;
-  overflow-y: auto;
-}
-.t3-topbar-pop-win {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 7px 9px;
-  border-radius: 10px;
-  background: var(--v9-surface-2);
-  border: 0.5px solid var(--v9-hair);
-}
-.t3-topbar-pop-win-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11.5px;
-}
-.t3-topbar-pop-win-lbl {
-  font-weight: 600;
-  color: var(--v9-fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.t3-topbar-pop-win-pct {
-  font-weight: 700;
-  flex-shrink: 0;
-}
-.t3-topbar-pop-bar {
-  width: 100%;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--v9-fill);
-  overflow: hidden;
-}
-.t3-topbar-pop-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 220ms ease;
-}
-.t3-topbar-pop-win-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 10px;
-  color: var(--v9-fg-3);
-}
-.t3-topbar-pop-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 7px;
-  margin-top: 8px;
-  border-top: 0.5px solid var(--v9-hair);
-}
-.t3-topbar-pop-link {
-  border: 0;
-  background: transparent;
-  color: var(--v9-fg-2);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 6px;
-}
-.t3-topbar-pop-link:hover {
-  background: var(--v9-fill);
-  color: var(--v9-fg);
-}
 
 /* ==================== Restrained Telemetry UI (MIT Port from nanami-0713/t3code for Official v0.1.11+) ==================== */
 .t3-tel-strip {
@@ -787,6 +629,15 @@ button[data-chat-composer-transition-actions="true"]:not(:disabled):hover {
   min-width: 0;
   flex-shrink: 1;
 }
+.t3-tel-group-scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px;
+}
+.t3-tel-group-scroll::-webkit-scrollbar {
+  display: none;
+}
 .t3-tel-btn {
   display: inline-flex;
   align-items: center;
@@ -802,10 +653,13 @@ button[data-chat-composer-transition-actions="true"]:not(:disabled):hover {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  cursor: pointer;
+  cursor: default;
   transition: background 140ms ease, color 140ms ease;
 }
-.t3-tel-btn:hover {
+button.t3-tel-btn {
+  cursor: pointer;
+}
+button.t3-tel-btn:hover {
   background: var(--v9-fill);
   color: var(--v9-fg);
 }
@@ -813,14 +667,14 @@ button[data-chat-composer-transition-actions="true"]:not(:disabled):hover {
   background: color-mix(in oklab, #f59e0b 11%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, #f59e0b 32%, transparent);
 }
-.t3-tel-btn-warn:hover {
+button.t3-tel-btn-warn:hover {
   background: color-mix(in oklab, #f59e0b 17%, transparent);
 }
 .t3-tel-btn-danger {
   background: color-mix(in oklab, #ef4444 13%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, #ef4444 38%, transparent);
 }
-.t3-tel-btn-danger:hover {
+button.t3-tel-btn-danger:hover {
   background: color-mix(in oklab, #ef4444 20%, transparent);
 }
 .t3-ctx-compact-btn {
@@ -880,6 +734,16 @@ button[data-chat-composer-transition-actions="true"]:not(:disabled):hover {
   padding: 10px 10px 8px;
   border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   font-variant-numeric: tabular-nums;
+}
+.t3-tel-prov-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.t3-tel-prov-block + .t3-tel-prov-block {
+  padding-top: 8px;
+  border-top: 1px dashed color-mix(in oklab, var(--border) 60%, transparent);
 }
 .t3-tel-card {
   display: flex;
@@ -944,7 +808,6 @@ button[data-chat-composer-transition-actions="true"]:not(:disabled):hover {
 }
 .t3-tel-ctx-seg-cached { background: #10b981; }
 .t3-tel-ctx-seg-uncached { background: #f59e0b; }
-.t3-tel-ctx-seg-other { background: #8b5cf6; }
 .t3-tel-ctx-seg-buf {
   background: repeating-linear-gradient(
     135deg,
@@ -999,9 +862,4 @@ button[data-chat-composer-transition-actions="true"]:not(:disabled):hover {
 .t3-turn-badge:hover {
   color: var(--foreground);
   background: color-mix(in oklab, var(--foreground) 7%, transparent);
-}
-@media (max-width: 720px) {
-  .t3-tel-strip-center {
-    display: none;
-  }
 }
