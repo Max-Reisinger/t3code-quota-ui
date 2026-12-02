@@ -87,12 +87,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
+CURL_RETRY_ARGS=(--retry 3 --retry-delay 1 --connect-timeout 15 --max-time 60)
+
 verify_remote_sha256() {
   local rel_path="$1"
   local file_path="$2"
   local manifest="${WORK_TMP}/checksums.sha256"
   if [[ ! -f "${manifest}" ]]; then
-    curl -fsSL "${REPO_RAW_BASE}/checksums.sha256" -o "${manifest}" 2>/dev/null || true
+    curl -fsSL "${CURL_RETRY_ARGS[@]}" "${REPO_RAW_BASE}/checksums.sha256" -o "${manifest}" 2>/dev/null || true
   fi
   if [[ -f "${manifest}" ]]; then
     local expected
@@ -115,6 +117,17 @@ verify_remote_sha256() {
   fi
 }
 
+pin_remote_ref() {
+  if [[ "${REPO_REF}" == "main" ]]; then
+    local resolved_sha=""
+    resolved_sha="$(curl -fsSL --connect-timeout 5 --max-time 8 -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/Max-Reisinger/t3code-quota-ui/commits/main" 2>/dev/null || true)"
+    if [[ "${resolved_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+      REPO_REF="${resolved_sha}"
+      REPO_RAW_BASE="https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/${REPO_REF}"
+    fi
+  fi
+}
+
 resolve_script() {
   local name="$1"
   local script_dir=""
@@ -125,15 +138,16 @@ resolve_script() {
     printf '%s\n' "${script_dir}/scripts/${name}"
     return 0
   fi
+  pin_remote_ref
   local dest="${WORK_TMP}/${name}"
-  echo "==> Downloading ${name} (ref: ${REPO_REF})..." >&2
-  curl -fsSL "${REPO_RAW_BASE}/scripts/${name}" -o "${dest}"
+  echo "==> Downloading ${name} (ref: ${REPO_REF:0:12})..." >&2
+  curl -fsSL "${CURL_RETRY_ARGS[@]}" "${REPO_RAW_BASE}/scripts/${name}" -o "${dest}"
   verify_remote_sha256 "scripts/${name}" "${dest}"
   if [[ "${name}" == "patch-asar.mjs" ]]; then
     mkdir -p "${WORK_TMP}/stardust"
-    curl -fsSL "${REPO_RAW_BASE}/scripts/stardust/v18-starship-scenes.js" -o "${WORK_TMP}/stardust/v18-starship-scenes.js"
+    curl -fsSL "${CURL_RETRY_ARGS[@]}" "${REPO_RAW_BASE}/scripts/stardust/v18-starship-scenes.js" -o "${WORK_TMP}/stardust/v18-starship-scenes.js"
     verify_remote_sha256 "scripts/stardust/v18-starship-scenes.js" "${WORK_TMP}/stardust/v18-starship-scenes.js"
-    curl -fsSL "${REPO_RAW_BASE}/scripts/stardust/v9-stardust.css" -o "${WORK_TMP}/stardust/v9-stardust.css"
+    curl -fsSL "${CURL_RETRY_ARGS[@]}" "${REPO_RAW_BASE}/scripts/stardust/v9-stardust.css" -o "${WORK_TMP}/stardust/v9-stardust.css"
     verify_remote_sha256 "scripts/stardust/v9-stardust.css" "${WORK_TMP}/stardust/v9-stardust.css"
   fi
   printf '%s\n' "${dest}"
@@ -242,6 +256,9 @@ if [[ -f "${BACKUP_DIR}/version.txt" ]]; then
   SAVED_VERSION="$(cat "${BACKUP_DIR}/version.txt")"
 fi
 
+# Download & verify patcher assets BEFORE modifying the installed .app bundle
+PATCHER_MJS="$(resolve_script "patch-asar.mjs")"
+
 if [[ ! -f "${BACKUP_DIR}/app.asar.orig" || "${SAVED_VERSION}" != "${APP_VERSION}" ]]; then
   if ! grep -q "T3_QUOTA_UI_START" "${ASAR_PATH}" 2>/dev/null; then
     echo "==> Backing up original ${APP_BASENAME} (${APP_VERSION}) to ${BACKUP_DIR}..."
@@ -258,8 +275,6 @@ else
   cp -f "${BACKUP_DIR}/app.asar.orig" "${ASAR_PATH}"
   cp -f "${BACKUP_DIR}/Info.plist.orig" "${PLIST_PATH}"
 fi
-
-PATCHER_MJS="$(resolve_script "patch-asar.mjs")"
 
 # Resolve JS runtime: system node (>=18) or bundled Electron binary inside T3 Code
 if command -v node >/dev/null 2>&1; then
