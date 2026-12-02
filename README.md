@@ -2,11 +2,12 @@
 
 <img src="assets/icon.svg" width="68" height="68" alt="T3 Code Quota UI" />
 
-# T3 Code Quota UI · 界面与多账号配额增强版 `v1.4.9`
+# T3 Code Quota UI
 
-**一行命令，为 macOS 版 [T3 Code (`0.1.13+`)](https://github.com/pingdotgg/t3code) 注入「多厂商同屏实时配额（右侧栏 20 格 LED 燃料矩阵 + 底部极简状态条同时展示 Gemini & Codex 等所有已连接提供方）+ Antigravity / Gemini 实时配额轮询恢复 + V18 流体星舰滑块 + 内置预览图钉批注 + macOS 磁盘缓存清理中心 + 双账号物理隔离 + `¥ CNY / $ USD` 与 `中 / EN` 实时切换」**
+**面向 macOS 版 [T3 Code (`0.1.13+`)](https://github.com/pingdotgg/t3code) 的多厂商实时配额与精简遥测插件**
+一行命令，同屏查看 Gemini / Codex 等全部已连接模型配额、上下文缓存拆解与 `¥ CNY / $ USD` 双语用量大盘，零依赖 3 秒安装、随时无损还原。
 
-*One-command macOS UI & multi-account quota enhancement pack for T3 Code (`0.1.13+`) — simultaneous multi-provider quota display (Gemini + Codex, etc.) in both the right-sidebar 20-cell LED matrix & bottom telemetry strip, restored Antigravity/Gemini live quota polling, V18 Starship Fluid Effort Slider, Preview Pin Annotations, macOS Disk Cache Cleanup Center, multi-account Antigravity file isolation, `¥ CNY / $ USD` with inline FX editor, and live `中 / EN` switching (strictly opt-in telemetry).*
+*Multi-provider live quota & restrained telemetry enhancement for macOS T3 Code (`0.1.13+`) — view Gemini, Codex & all connected quotas side-by-side with context breakdown, `¥ CNY / $ USD` & `中 / EN` switching, zero-dependency install, and instant rollback.*
 
 [![Version: v1.4.9](https://img.shields.io/badge/Version-v1.4.9-f43f5e.svg)](https://github.com/Max-Reisinger/t3code-quota-ui)
 [![T3 Code: 0.1.13+](https://img.shields.io/badge/T3%20Code-0.1.13%2B-6366f1.svg)](https://github.com/pingdotgg/t3code)
