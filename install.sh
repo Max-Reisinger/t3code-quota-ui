@@ -21,7 +21,12 @@ set -euo pipefail
 
 REPO_REF="${T3_QUOTA_UI_REF:-main}"
 REPO_RAW_BASE="https://raw.githubusercontent.com/Max-Reisinger/t3code-quota-ui/${REPO_REF}"
-BACKUP_ROOT="${HOME}/.t3/quota-ui-backups"
+REAL_HOME="${HOME}"
+if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+  _SUDO_HOME="$(dscl . -read "/Users/${SUDO_USER}" NFSHomeDirectory 2>/dev/null | awk '{print $2}' || true)"
+  [[ -n "${_SUDO_HOME}" && -d "${_SUDO_HOME}" ]] && REAL_HOME="${_SUDO_HOME}"
+fi
+BACKUP_ROOT="${REAL_HOME}/.t3/quota-ui-backups"
 
 LANG_MODE="zh"
 TARGET_APP=""
@@ -82,8 +87,16 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 WORK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/t3code-quota-ui.XXXXXX")"
+SWAP_NEW=""
+SWAP_OLD=""
 cleanup() {
-  rm -rf "${WORK_TMP}"
+  if [[ -n "${SWAP_NEW}" && -e "${SWAP_NEW}" ]]; then
+    rm -rf "${SWAP_NEW}" 2>/dev/null || true
+  fi
+  if [[ -n "${SWAP_OLD}" && -e "${SWAP_OLD}" && -n "${TARGET_APP:-}" && ! -e "${TARGET_APP}" ]]; then
+    mv "${SWAP_OLD}" "${TARGET_APP}" 2>/dev/null || true
+  fi
+  rm -rf "${WORK_TMP}" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -154,7 +167,7 @@ resolve_script() {
 }
 
 fix_antigravity_install_metadata() {
-  local tools_dir="${HOME}/.t3/tools/antigravity-acp"
+  local tools_dir="${REAL_HOME}/.t3/tools/antigravity-acp"
   [[ -d "${tools_dir}" ]] || return 0
   while IFS= read -r -d '' meta_file; do
     if ! grep -q '"harness"' "${meta_file}" 2>/dev/null; then
@@ -240,7 +253,7 @@ fi
 
 ASAR_PATH="${TARGET_APP}/Contents/Resources/app.asar"
 PLIST_PATH="${TARGET_APP}/Contents/Info.plist"
-if [[ ! -f "${ASAR_PATH}" || ! -f "${PLIST_PATH}" ]]; then
+if [[ ! -f "${PLIST_PATH}" || ! -d "${TARGET_APP}/Contents/Resources" ]]; then
   echo "Error: Invalid app bundle structure at ${TARGET_APP}" >&2
   exit 1
 fi
@@ -256,50 +269,122 @@ if [[ -f "${BACKUP_DIR}/version.txt" ]]; then
   SAVED_VERSION="$(cat "${BACKUP_DIR}/version.txt")"
 fi
 
-# Download & verify patcher assets BEFORE modifying the installed .app bundle
+if [[ ! -f "${ASAR_PATH}" ]]; then
+  if [[ -f "${BACKUP_DIR}/app.asar.orig" && -f "${BACKUP_DIR}/Info.plist.orig" ]]; then
+    echo "==> Detected missing app.asar in ${TARGET_APP}; will recover clean base from ${BACKUP_DIR}..."
+  else
+    echo "Error: ${ASAR_PATH} is missing and no clean backup was found in ${BACKUP_DIR}." >&2
+    echo "Please reinstall T3 Code from https://t3.codes first, then re-run this installer." >&2
+    exit 1
+  fi
+fi
+
+# Download & verify patcher assets BEFORE touching any app bundle
 PATCHER_MJS="$(resolve_script "patch-asar.mjs")"
 
 if [[ ! -f "${BACKUP_DIR}/app.asar.orig" || "${SAVED_VERSION}" != "${APP_VERSION}" ]]; then
-  if ! grep -q "T3_QUOTA_UI_START" "${ASAR_PATH}" 2>/dev/null; then
+  if [[ -f "${ASAR_PATH}" ]] && ! grep -q "T3_QUOTA_UI_START" "${ASAR_PATH}" 2>/dev/null; then
     echo "==> Backing up original ${APP_BASENAME} (${APP_VERSION}) to ${BACKUP_DIR}..."
     cp -f "${ASAR_PATH}" "${BACKUP_DIR}/app.asar.orig"
     cp -f "${PLIST_PATH}" "${BACKUP_DIR}/Info.plist.orig"
     printf '%s\n' "${APP_VERSION}" > "${BACKUP_DIR}/version.txt"
     printf '%s\n' "${TARGET_APP}" > "${BACKUP_DIR}/target-app.txt"
+    SAVED_VERSION="${APP_VERSION}"
   else
     echo "==> Existing Quota UI patch detected on ${APP_BASENAME} (${APP_VERSION})."
     printf '%s\n' "${TARGET_APP}" > "${BACKUP_DIR}/target-app.txt"
   fi
-else
-  echo "==> Restoring clean base from backup (${APP_VERSION}) before applying patch..."
-  cp -f "${BACKUP_DIR}/app.asar.orig" "${ASAR_PATH}"
-  cp -f "${BACKUP_DIR}/Info.plist.orig" "${PLIST_PATH}"
 fi
 
-# Resolve JS runtime: system node (>=18) or bundled Electron binary inside T3 Code
+# Patch, re-sign, and verify on an isolated writable staging copy first so the original app is never corrupted
+STAGE_APP="${WORK_TMP}/stage/${APP_BASENAME}.app"
+mkdir -p "${WORK_TMP}/stage"
+echo "==> Creating writable staging copy of ${APP_BASENAME}.app..."
+ditto "${TARGET_APP}" "${STAGE_APP}"
+chmod -R u+w "${STAGE_APP}" 2>/dev/null || true
+xattr -cr "${STAGE_APP}" 2>/dev/null || true
+
+if [[ -f "${BACKUP_DIR}/app.asar.orig" && -f "${BACKUP_DIR}/Info.plist.orig" && ( ! -f "${STAGE_APP}/Contents/Resources/app.asar" || "${SAVED_VERSION}" == "${APP_VERSION}" ) ]]; then
+  echo "==> Restoring clean base (${APP_VERSION}) into staging copy..."
+  cp -f "${BACKUP_DIR}/app.asar.orig" "${STAGE_APP}/Contents/Resources/app.asar"
+  cp -f "${BACKUP_DIR}/Info.plist.orig" "${STAGE_APP}/Contents/Info.plist"
+fi
+
+# Resolve JS runtime: system node (>=18) or bundled Electron binary inside staging copy
 if command -v node >/dev/null 2>&1; then
-  echo "==> Applying Quota UI patch using Node ($(node -v))..."
-  node "${PATCHER_MJS}" --app "${TARGET_APP}" --lang "${LANG_MODE}"
+  echo "==> Applying Quota UI patch to staging copy using Node ($(node -v))..."
+  node "${PATCHER_MJS}" --app "${STAGE_APP}" --lang "${LANG_MODE}"
 else
-  EXEC_NAME="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "${PLIST_PATH}")"
-  ELECTRON_BIN="${TARGET_APP}/Contents/MacOS/${EXEC_NAME}"
-  echo "==> Applying Quota UI patch using bundled Electron runtime..."
-  ELECTRON_RUN_AS_NODE=1 "${ELECTRON_BIN}" "${PATCHER_MJS}" --app "${TARGET_APP}" --lang "${LANG_MODE}"
+  EXEC_NAME="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "${STAGE_APP}/Contents/Info.plist")"
+  ELECTRON_BIN="${STAGE_APP}/Contents/MacOS/${EXEC_NAME}"
+  echo "==> Applying Quota UI patch to staging copy using bundled Electron runtime..."
+  ELECTRON_RUN_AS_NODE=1 "${ELECTRON_BIN}" "${PATCHER_MJS}" --app "${STAGE_APP}" --lang "${LANG_MODE}"
 fi
 
-# Clear stale V8 compile cache if present so patched server bundles load immediately
-if [[ -d "${TARGET_APP}/Contents/Resources/server-compile-cache" ]]; then
-  rm -rf "${TARGET_APP}/Contents/Resources/server-compile-cache/"* 2>/dev/null || true
+if [[ ! -s "${STAGE_APP}/Contents/Resources/app.asar" ]]; then
+  echo "Error: Patched app.asar is missing or empty in staging copy; aborting without modifying ${TARGET_APP}." >&2
+  exit 1
 fi
+
+# Clear stale V8 compile cache in staging copy so patched server bundles load immediately
+if [[ -d "${STAGE_APP}/Contents/Resources/server-compile-cache" ]]; then
+  rm -rf "${STAGE_APP}/Contents/Resources/server-compile-cache/"* 2>/dev/null || true
+fi
+
+# Re-sign and strictly verify staging copy BEFORE touching the original app
+xattr -cr "${STAGE_APP}" 2>/dev/null || true
+echo "==> Re-signing & verifying staging copy..."
+codesign --force --deep --sign - "${STAGE_APP}"
+codesign --verify --deep --strict "${STAGE_APP}"
+
+# Atomically replace the target app only after patching and signature verification succeed
+TARGET_PARENT="$(dirname "${TARGET_APP}")"
+SWAP_NEW="${TARGET_PARENT}/.${APP_BASENAME}.quota-ui-new.$$.app"
+SWAP_OLD="${TARGET_PARENT}/.${APP_BASENAME}.quota-ui-old.$$.app"
+rm -rf "${SWAP_NEW}" "${SWAP_OLD}" 2>/dev/null || true
+
+echo "==> Installing verified bundle to ${TARGET_APP}..."
+if ! ditto "${STAGE_APP}" "${SWAP_NEW}" || [[ ! -s "${SWAP_NEW}/Contents/Resources/app.asar" ]]; then
+  rm -rf "${SWAP_NEW}" 2>/dev/null || true
+  SWAP_NEW=""
+  echo "" >&2
+  echo "Error: Patch & codesign succeeded on staging copy, but macOS blocked writing into ${TARGET_PARENT}." >&2
+  echo "Your original app at ${TARGET_APP} was NOT modified." >&2
+  echo "Fix: Press Cmd + Q to quit T3 Code, enable your terminal in System Settings -> Privacy & Security -> App Management (or re-run with sudo), then retry." >&2
+  exit 1
+fi
+
+if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+  chown -R "${SUDO_USER}:admin" "${SWAP_NEW}" 2>/dev/null || chown -R "${SUDO_USER}" "${SWAP_NEW}" 2>/dev/null || true
+  chown -R "${SUDO_USER}" "${BACKUP_DIR}" 2>/dev/null || true
+fi
+
+if ! mv "${TARGET_APP}" "${SWAP_OLD}"; then
+  rm -rf "${SWAP_NEW}" 2>/dev/null || true
+  SWAP_NEW=""
+  echo "" >&2
+  echo "Error: macOS blocked replacing ${TARGET_APP} (Operation not permitted)." >&2
+  echo "Your original app at ${TARGET_APP} was NOT modified." >&2
+  echo "Fix: Press Cmd + Q to quit T3 Code, enable your terminal in System Settings -> Privacy & Security -> App Management (or re-run with sudo), then retry." >&2
+  exit 1
+fi
+
+if ! mv "${SWAP_NEW}" "${TARGET_APP}"; then
+  mv "${SWAP_OLD}" "${TARGET_APP}" 2>/dev/null || true
+  rm -rf "${SWAP_NEW}" 2>/dev/null || true
+  SWAP_NEW=""
+  SWAP_OLD=""
+  echo "Error: Failed to move verified bundle into place; original app was restored." >&2
+  exit 1
+fi
+
+SWAP_NEW=""
+rm -rf "${SWAP_OLD}" 2>/dev/null || true
+SWAP_OLD=""
+codesign --verify --deep --strict "${TARGET_APP}"
 
 # Ensure Antigravity release metadata compatibility across T3 builds
 fix_antigravity_install_metadata
-
-# Remove quarantine attribute if present & re-sign ad-hoc so macOS accepts modified ASAR
-xattr -cr "${TARGET_APP}" 2>/dev/null || true
-echo "==> Re-signing ${TARGET_APP}..."
-codesign --force --deep --sign - "${TARGET_APP}"
-codesign --verify --deep --strict "${TARGET_APP}"
 
 if [[ "${AUTO_RELAUNCH}" == "1" ]]; then
   echo "==> Restarting ${APP_BASENAME}..."
