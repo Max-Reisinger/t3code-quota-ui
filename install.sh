@@ -158,8 +158,6 @@ resolve_script() {
   verify_remote_sha256 "scripts/${name}" "${dest}"
   if [[ "${name}" == "patch-asar.mjs" ]]; then
     mkdir -p "${WORK_TMP}/stardust"
-    curl -fsSL "${CURL_RETRY_ARGS[@]}" "${REPO_RAW_BASE}/scripts/stardust/v18-starship-scenes.js" -o "${WORK_TMP}/stardust/v18-starship-scenes.js"
-    verify_remote_sha256 "scripts/stardust/v18-starship-scenes.js" "${WORK_TMP}/stardust/v18-starship-scenes.js"
     curl -fsSL "${CURL_RETRY_ARGS[@]}" "${REPO_RAW_BASE}/scripts/stardust/v9-stardust.css" -o "${WORK_TMP}/stardust/v9-stardust.css"
     verify_remote_sha256 "scripts/stardust/v9-stardust.css" "${WORK_TMP}/stardust/v9-stardust.css"
   fi

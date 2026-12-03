@@ -30,9 +30,6 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const __SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const __STARDUST_V18_JS = fs.existsSync(path.join(__SCRIPT_DIR, "stardust/v18-starship-scenes.js"))
-  ? fs.readFileSync(path.join(__SCRIPT_DIR, "stardust/v18-starship-scenes.js"), "utf8")
-  : "";
 const __STARDUST_V9_CSS = fs.existsSync(path.join(__SCRIPT_DIR, "stardust/v9-stardust.css"))
   ? fs.readFileSync(path.join(__SCRIPT_DIR, "stardust/v9-stardust.css"), "utf8")
   : "";
@@ -42,6 +39,8 @@ function parseArgs(argv) {
     app: "",
     lang: "zh",
     dryRun: false,
+    diagnoseAgy: false,
+    profile: "",
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -55,9 +54,15 @@ function parseArgs(argv) {
       opts.lang = arg.slice("--lang=".length).toLowerCase();
     } else if (arg === "--dry-run") {
       opts.dryRun = true;
+    } else if (arg === "--diagnose-agy") {
+      opts.diagnoseAgy = true;
+    } else if (arg === "--profile" && argv[i + 1]) {
+      opts.profile = argv[++i];
+    } else if (arg.startsWith("--profile=")) {
+      opts.profile = arg.slice("--profile=".length);
     }
   }
-  if (!opts.app) {
+  if (!opts.diagnoseAgy && !opts.app) {
     throw new Error("Missing required --app <path-to-T3-Code.app>");
   }
   if (opts.lang !== "zh" && opts.lang !== "en") {
@@ -656,19 +661,6 @@ ${__STARDUST_V9_CSS}
     if (__activePopover.cleanup) { try { __activePopover.cleanup(); } catch {} }
     if (__activePopover.el) { try { __activePopover.el.remove(); } catch {} }
     __activePopover = { id: null, el: null, cleanup: null };
-  }
-
-  const STARSHIP_STORY_ZH = {
-    "Pad standby · cryo mist": "发射台待命 · 液氧冷雾",
-    "Raptors ignite · clamps open": "猛禽点火 · 夹钳释放",
-    "Max-Q · breaking clouds": "Max-Q 突破云层",
-    "Edge of space · vacuum plume": "太空边缘 · 真空羽流",
-    "Deep-space warp · full mission": "深空曲速巡航 · 满载任务"
-  };
-
-  function translateStarshipStory(key) {
-    if (getLang() !== "zh") return key;
-    return STARSHIP_STORY_ZH[key] || key;
   }
 
   function fmtBytes(bytes) {
@@ -1548,6 +1540,33 @@ ${__STARDUST_V9_CSS}
     })();
     return { used: Math.round(used), remaining, resetsInMs, timeRemaining, pace, headroomDelta, tone, paceTone, shortTag };
   }
+  function formatProbeFailure(unavailable, zhInput) {
+    const zh = typeof zhInput === "boolean" ? zhInput : getLang() === "zh";
+    const raw = String(unavailable?.message || "").trim();
+    const m = raw.match(/^\\[agy-quota:([a-z0-9-]+)\\]\\s*(.*)$/i);
+    const stage = m ? m[1].toLowerCase() : "";
+    const detail = raw || (zh ? "无法读取配额限制" : "Could not read limits");
+    const map = {
+      "no-profile-dir": zh ? ["缺目录", "缺少 profileDirectory"] : ["no-dir", "Missing profile directory"],
+      "no-refresh-token": zh ? ["缺令牌", "未找到 OAuth refresh_token"] : ["no-token", "No OAuth refresh_token"],
+      "no-oauth-client": zh ? ["缺Client", "未提取到 OAuth Client 凭证"] : ["no-client", "Missing OAuth client credentials"],
+      "oauth-token-network": zh ? ["OAuth超时", "OAuth 刷新网络失败（检查代理/网络）"] : ["oauth-net", "OAuth token network error"],
+      "oauth-token-http": zh ? ["OAuth失败", "OAuth Token 刷新失败"] : ["oauth-err", "OAuth token refresh failed"],
+      "cloudcode-api-error": zh ? ["接口失败", "Google Cloud Code 接口失败"] : ["api-err", "Cloud Code API failed"],
+      "empty-models": zh ? ["空模型", "Google 返回模型列表为空"] : ["empty", "Google returned 0 models"],
+      "no-quota-info": zh ? ["无quotaInfo", "Google 返回不含 quotaInfo"] : ["no-quota", "No quotaInfo in models"],
+      "missing-quota-fields": zh ? ["缺配额字段", "Google 返回缺少 remainingFraction"] : ["no-fields", "Missing remainingFraction"],
+      "unmatched-model-slugs": zh ? ["未匹配模型", "模型名未匹配配额池"] : ["unmatched", "Unmatched quota model slugs"],
+      "unexpected-error": zh ? ["查询异常", "配额查询异常"] : ["err", "Quota query error"],
+    };
+    const hit = map[stage];
+    return {
+      stage: stage || "probe-failed",
+      shortTag: hit ? hit[0] : (zh ? "读取失败" : "failed"),
+      title: hit ? hit[1] : (zh ? "配额查询失败" : "Quota probe failed"),
+      detail,
+    };
+  }
   function openFxRatePopover(anchorEl) {
     const id = "__t3_fx_rate_pop";
     if (__activePopover.id === id && __activePopover.el && document.body.contains(__activePopover.el)) {
@@ -1825,7 +1844,6 @@ ${__STARDUST_V9_CSS}
       api.setCurrency(getCurrency() === "CNY" ? "USD" : "CNY");
     },
     translateWindowLabel,
-    translateStarshipStory,
     fmtDurShort,
     fmtDurLong,
     computeBurnForecast,
@@ -1848,6 +1866,7 @@ ${__STARDUST_V9_CSS}
     computeContextSplit,
     splitProviderWindows,
     computeWindowGauge,
+    formatProbeFailure,
     subscribe: (listener) => {
       const onUpdate = () => listener({ lang: getLang(), currency: getCurrency(), rate: getRate() });
       window.addEventListener("t3-quota-ui:change", onUpdate);
@@ -1862,7 +1881,227 @@ ${__STARDUST_V9_CSS}
   window.__t3QuotaUi = api;
   syncDataset();
 
+  // Liquid Glass optical refraction engine (adapted from rdev/liquid-glass-react & shuding/liquid-glass, MIT License)
+  function initLiquidGlass() {
+    if (typeof document === "undefined" || !document.body) return;
+    if (document.getElementById("t3-lg-svg-defs")) return;
+    try {
+      const smoothStep = (a, b, t) => {
+        const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
+        return x * x * (3 - 2 * x);
+      };
+      const roundedRectSDF = (x, y, w, h, r) => {
+        const qx = Math.abs(x) - w + r;
+        const qy = Math.abs(y) - h + r;
+        return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - r;
+      };
+      const genShaderMap = (w, h) => {
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        if (!ctx) return "";
+        const raw = new Float32Array(w * h * 2);
+        let maxScale = 0;
+        let p = 0;
+        for (let y = 0; y < h; y += 1) {
+          for (let x = 0; x < w; x += 1) {
+            const ix = x / w - 0.5;
+            const iy = y / h - 0.5;
+            const d = roundedRectSDF(ix, iy, 0.3, 0.2, 0.6);
+            const disp = smoothStep(0.8, 0, d - 0.15);
+            const sc = smoothStep(0, 1, disp);
+            const dx = (ix * sc + 0.5) * w - x;
+            const dy = (iy * sc + 0.5) * h - y;
+            maxScale = Math.max(maxScale, Math.abs(dx), Math.abs(dy));
+            raw[p++] = dx;
+            raw[p++] = dy;
+          }
+        }
+        maxScale = Math.max(maxScale, 1);
+        const img = ctx.createImageData(w, h);
+        const data = img.data;
+        p = 0;
+        for (let y = 0; y < h; y += 1) {
+          for (let x = 0; x < w; x += 1) {
+            const dx = raw[p++];
+            const dy = raw[p++];
+            const edgeFactor = Math.min(1, Math.min(x, y, w - x - 1, h - y - 1) / 2);
+            const idx = (y * w + x) * 4;
+            const rv = Math.max(0, Math.min(255, ((dx * edgeFactor) / maxScale + 0.5) * 255));
+            const gv = Math.max(0, Math.min(255, ((dy * edgeFactor) / maxScale + 0.5) * 255));
+            data[idx] = rv;
+            data[idx + 1] = gv;
+            data[idx + 2] = gv;
+            data[idx + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return c.toDataURL();
+      };
+      const mkFilter = (id, url, scale, ab) => {
+        const gScale = (scale * (1 - ab * 0.055)).toFixed(2);
+        const bScale = (scale * (1 - ab * 0.11)).toFixed(2);
+        return (
+          '<filter id="' + id + '" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">' +
+          '<feImage x="0" y="0" width="100%" height="100%" result="DM" href="' + url + '" preserveAspectRatio="none" />' +
+          '<feDisplacementMap in="SourceGraphic" in2="DM" scale="' + scale + '" xChannelSelector="R" yChannelSelector="B" result="R_DISP" />' +
+          '<feColorMatrix in="R_DISP" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="R_CH" />' +
+          '<feDisplacementMap in="SourceGraphic" in2="DM" scale="' + gScale + '" xChannelSelector="R" yChannelSelector="B" result="G_DISP" />' +
+          '<feColorMatrix in="G_DISP" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="G_CH" />' +
+          '<feDisplacementMap in="SourceGraphic" in2="DM" scale="' + bScale + '" xChannelSelector="R" yChannelSelector="B" result="B_DISP" />' +
+          '<feColorMatrix in="B_DISP" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="B_CH" />' +
+          '<feBlend in="G_CH" in2="B_CH" mode="screen" result="GB" />' +
+          '<feBlend in="R_CH" in2="GB" mode="screen" result="RGB" />' +
+          "</filter>"
+        );
+      };
+      const genEdgeBezelMap = (w, h, bezelFrac) => {
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        if (!ctx) return null;
+        const img = ctx.createImageData(w, h);
+        const d = img.data;
+        const minSide = Math.min(w, h);
+        const bezel = minSide * bezelFrac;
+        const r = Math.min(22, minSide * 0.20);
+        const disp = new Float32Array(w * h * 2);
+        let maxD = 0.0001;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const px = Math.abs(x - (w - 1) / 2) - ((w - 1) / 2 - r);
+            const py = Math.abs(y - (h - 1) / 2) - ((h - 1) / 2 - r);
+            const ax = Math.max(px, 0);
+            const ay = Math.max(py, 0);
+            const distOut = Math.hypot(ax, ay) + Math.min(Math.max(px, py), 0) - r;
+            const distIn = -distOut;
+            if (distIn > 0 && distIn < bezel) {
+              const t = 1 - distIn / bezel;
+              const mag = Math.pow(Math.sin(t * Math.PI), 1.25) * (0.45 + 0.55 * t);
+              let nx = 0;
+              let ny = 0;
+              if (px > 0 && py > 0) {
+                const len = Math.hypot(px, py) || 1;
+                nx = (x < w / 2 ? -1 : 1) * (px / len);
+                ny = (y < h / 2 ? -1 : 1) * (py / len);
+              } else if (px > py) {
+                nx = x < w / 2 ? -1 : 1;
+              } else {
+                ny = y < h / 2 ? -1 : 1;
+              }
+              const idx = (y * w + x) * 2;
+              disp[idx] = nx * mag;
+              disp[idx + 1] = ny * mag;
+              const m = Math.hypot(disp[idx], disp[idx + 1]);
+              if (m > maxD) maxD = m;
+            }
+          }
+        }
+        for (let i = 0; i < w * h; i++) {
+          const dx = disp[i * 2] / maxD;
+          const dy = disp[i * 2 + 1] / maxD;
+          d[i * 4] = Math.max(0, Math.min(255, Math.round(128 + dx * 127)));
+          d[i * 4 + 1] = Math.max(0, Math.min(255, Math.round(128 + dy * 127)));
+          d[i * 4 + 2] = 128;
+          d[i * 4 + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        return c.toDataURL();
+      };
+      const mkSidebarPrismFilter = (id, url, scale, spread) => {
+        const rScale = (scale + spread).toFixed(1);
+        const gScale = scale.toFixed(1);
+        const bScale = Math.max(1, scale - spread).toFixed(1);
+        return (
+          '<filter id="' + id + '" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
+          '<feImage x="0" y="0" width="100%" height="100%" result="DM" href="' + url + '" preserveAspectRatio="none" />' +
+          '<feDisplacementMap in="SourceGraphic" in2="DM" scale="' + rScale + '" xChannelSelector="R" yChannelSelector="G" result="R_DISP" />' +
+          '<feColorMatrix in="R_DISP" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="R_CH" />' +
+          '<feDisplacementMap in="SourceGraphic" in2="DM" scale="' + gScale + '" xChannelSelector="R" yChannelSelector="G" result="G_DISP" />' +
+          '<feColorMatrix in="G_DISP" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="G_CH" />' +
+          '<feDisplacementMap in="SourceGraphic" in2="DM" scale="' + bScale + '" xChannelSelector="R" yChannelSelector="G" result="B_DISP" />' +
+          '<feColorMatrix in="B_DISP" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="B_CH" />' +
+          '<feBlend in="R_CH" in2="G_CH" mode="screen" result="RG" />' +
+          '<feBlend in="RG" in2="B_CH" mode="screen" result="RGB" />' +
+          "</filter>"
+        );
+      };
+      const popMap = genShaderMap(152, 200);
+      const capMap = genShaderMap(92, 56);
+      const sideMap = genEdgeBezelMap(110, 250, 0.14);
+      const compMap = genEdgeBezelMap(220, 84, 0.26);
+      const leftMap = genEdgeBezelMap(100, 260, 0.14);
+      if (!popMap || !capMap || !sideMap || !compMap || !leftMap) return;
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.id = "t3-lg-svg-defs";
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("data-quota-ui-managed", "true");
+      svg.style.cssText = "position:fixed;top:0;left:0;width:304px;height:400px;pointer-events:none;opacity:0;z-index:-1;";
+      svg.innerHTML =
+        "<defs>" +
+        mkFilter("t3-lg-popover-dark", popMap, 82, 3.6) +
+        mkFilter("t3-lg-popover-light", popMap, 72, 3.2) +
+        mkFilter("t3-lg-thumb", capMap, 46, 3.6) +
+        mkFilter("t3-lg-pill", capMap, 34, 2.8) +
+        mkSidebarPrismFilter("t3-lg-sidebar-light", sideMap, 30, 2.8) +
+        mkSidebarPrismFilter("t3-lg-sidebar-dark", sideMap, 34, 3.2) +
+        mkSidebarPrismFilter("t3-lg-composer-light", compMap, 34, 3.0) +
+        mkSidebarPrismFilter("t3-lg-composer-dark", compMap, 38, 3.4) +
+        mkSidebarPrismFilter("t3-lg-left-light", leftMap, 30, 2.8) +
+        mkSidebarPrismFilter("t3-lg-left-dark", leftMap, 34, 3.2) +
+        "</defs>";
+      document.body.appendChild(svg);
+
+      // RAF-throttled dynamic specular rim lighting for Model Picker, trigger capsule, right sidebar, composer, & left sidebar
+      let rafId = 0;
+      let lastX = 0;
+      let lastY = 0;
+      let lastTarget = null;
+      const applySpecularVars = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const ox = Math.max(-50, Math.min(50, ((lastX - (r.left + r.width / 2)) / r.width) * 100));
+        const oy = Math.max(-50, Math.min(50, ((lastY - (r.top + r.height / 2)) / r.height) * 100));
+        el.style.setProperty("--t3-lg-angle", (135 + ox * 1.2).toFixed(1) + "deg");
+        el.style.setProperty("--t3-lg-stop1", Math.max(10, 33 + oy * 0.3).toFixed(1) + "%");
+        el.style.setProperty("--t3-lg-stop2", Math.min(90, 66 + oy * 0.4).toFixed(1) + "%");
+        el.style.setProperty("--t3-lg-a1", (0.28 + Math.abs(ox) * 0.008).toFixed(3));
+        el.style.setProperty("--t3-lg-a2", (0.76 + Math.abs(ox) * 0.008).toFixed(3));
+      };
+      const updateSpecular = () => {
+        rafId = 0;
+        const pop = document.querySelector('[data-slot="popover-popup"]:has([data-model-picker-content])');
+        if (pop) applySpecularVars(pop);
+        const sideCard = lastTarget && lastTarget.closest ? lastTarget.closest('[data-thread-details-card]') : null;
+        if (sideCard) applySpecularVars(sideCard);
+        const compHost = lastTarget && lastTarget.closest ? lastTarget.closest('[data-slot="composer-host"]') : null;
+        if (compHost) applySpecularVars(compHost);
+        const leftBar = lastTarget && lastTarget.closest ? lastTarget.closest('[data-slot="sidebar-inner"]') : null;
+        if (leftBar) applySpecularVars(leftBar);
+        const pill = lastTarget && lastTarget.closest
+          ? lastTarget.closest('[data-chat-provider-model-picker="true"], button:has([data-chat-provider-model-picker-label="true"]), [data-composer-model-trigger]')
+          : null;
+        if (pill) {
+          const pr = pill.getBoundingClientRect();
+          if (pr.width > 0) {
+            const pox = Math.max(-50, Math.min(50, ((lastX - (pr.left + pr.width / 2)) / pr.width) * 100));
+            pill.style.setProperty("--t3-lg-pill-angle", (135 + pox * 1.2).toFixed(1) + "deg");
+          }
+        }
+      };
+      window.addEventListener("pointermove", (ev) => {
+        lastX = ev.clientX;
+        lastY = ev.clientY;
+        lastTarget = ev.target;
+        if (!rafId) rafId = window.requestAnimationFrame(updateSpecular);
+      }, { passive: true });
+    } catch {}
+  }
+
   window.addEventListener("DOMContentLoaded", () => {
+    initLiquidGlass();
     const nativeMatches = () => typeof window.__t3NativeSetLocale === "function" && document.documentElement.lang === getLang();
     if (!nativeMatches()) applyDomI18n(document.body);
     let timer = 0;
@@ -1897,20 +2136,19 @@ ${__STARDUST_V9_CSS}
     });
     obs.observe(document.body, { childList: true, subtree: true });
   });
+  if (typeof document !== "undefined" && document.readyState !== "loading") {
+    initLiquidGlass();
+  }
 })();`;
 
-  const v18JsText = __STARDUST_V18_JS || "";
   const headBlock = [
     "<!-- T3_QUOTA_UI_START -->",
     '<link rel="stylesheet" id="t3-quota-ui-styles" href="/assets/t3-quota-ui-v9.css" />',
-    v18JsText ? '<script id="t3-stardust-v18" src="/assets/t3-quota-ui-v18.js"></script>' : "",
     `<script id="t3-quota-ui-i18n" src="/assets/t3-quota-ui-runtime.js" data-default-lang="${safeDefaultLang}"></script>`,
     "<!-- T3_QUOTA_UI_END -->",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  ].join("\n");
 
-  return { cssText, v18JsText, runtimeJsText, headBlock };
+  return { cssText, runtimeJsText, headBlock };
 }
 
 function patchUsageFormatBundle(src) {
@@ -2980,12 +3218,12 @@ function patchChatTopbarBundle(src) {
   );
   const jsxNs = jsxNsMatch ? jsxNsMatch[1] : null;
 
-  // 2. v1.4.4 Compact 1/2-Height V18 Starship Launch Stack Effort Slider (26px slim track, uniform 0.52x scene scaling, single-line header, 2s auto-sleep, real 1-click permissions)
+  // 1. Liquid Glass Optical Lens Effort Slider + 1-click Permissions Switcher (rdev/liquid-glass-react refraction)
   if (jsxNs) {
-    const v18SliderFn = `function __T3EffortSlider({options,selectedId,disabled,onPick}){const TRACK_H=24,SCENE_H=50,SCENE_SCALE=TRACK_H/SCENE_H,PAD=16,LENS_W=26,LENS_H=21,SNAP=0.032,IDLE_FRAME_MS=1000/24,IDLE_SLEEP_MS=2000;const wellRef=(0,${reactNs}.useRef)(null);const wrapRef=(0,${reactNs}.useRef)(null);const canvasRef=(0,${reactNs}.useRef)(null);const offRef=(0,${reactNs}.useRef)(null);const particlesRef=(0,${reactNs}.useRef)(null);const wakeLoopRef=(0,${reactNs}.useRef)(null);const[,setLangTick]=(0,${reactNs}.useState)(0);const[,setPermTick]=(0,${reactNs}.useState)(0);const[dragging,setDragging]=(0,${reactNs}.useState)(!1);const[dragStory,setDragStory]=(0,${reactNs}.useState)(null);const count=Math.max(1,options.length);const foundIdx=options.findIndex(o=>o.id===selectedId);const selectedIndex=Math.max(0,foundIdx);const targetRatio=count<=1?0:selectedIndex/(count-1);const stateRef=(0,${reactNs}.useRef)({val:targetRatio,target:targetRatio,dragging:!1,lastIdx:selectedIndex,t:2.4,hitstop:0,flash:0,shake:0,recoil:0,chroma:0,shock:0,lastIdlePaintMs:0,lastActivityMs:0,hasPainted:!1});const applyJuice=(st,ni,pi)=>{if(ni>pi){st.hitstop=0.024;st.flash=0.3;st.shake=0.7;st.recoil=-3.2;st.chroma=0.85;st.shock=1}else{st.hitstop=0;st.flash=0.08;st.shake=0.18;st.recoil=1.4;st.chroma=0.25;st.shock=0}};const chime=ratio=>{try{if(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!globalThis.__t3CosmicAudio)globalThis.__t3CosmicAudio=new AC;const ac=globalThis.__t3CosmicAudio;if(ac.state==="suspended")void ac.resume();const now=ac.currentTime,o1=ac.createOscillator(),o2=ac.createOscillator(),g=ac.createGain();o1.type="sine";o2.type="triangle";const f=360+ratio*620;o1.frequency.setValueAtTime(f,now);o1.frequency.exponentialRampToValueAtTime(f*1.35,now+0.045);o2.frequency.setValueAtTime(f*1.5,now);g.gain.setValueAtTime(0.04,now);g.gain.exponentialRampToValueAtTime(0.0008,now+0.07);o1.connect(g);o2.connect(g);g.connect(ac.destination);o1.start(now);o2.start(now);o1.stop(now+0.075);o2.stop(now+0.075)}catch{}};(0,${reactNs}.useEffect)(()=>{if(!globalThis.__t3QuotaUi?.subscribe)return;return globalThis.__t3QuotaUi.subscribe(()=>setLangTick(x=>x+1))},[]);(0,${reactNs}.useEffect)(()=>{const trig=document.querySelector("[data-composer-permissions-trigger]");if(!trig||typeof MutationObserver==="undefined")return;const obs=new MutationObserver(()=>setPermTick(x=>x+1));obs.observe(trig,{attributes:!0,childList:!0,characterData:!0,subtree:!0});return()=>obs.disconnect()},[]);(0,${reactNs}.useEffect)(()=>{const st=stateRef.current;if(!st.dragging){if(st.lastIdx!==selectedIndex){applyJuice(st,selectedIndex,st.lastIdx);st.lastIdx=selectedIndex}st.target=targetRatio;wakeLoopRef.current?.()}},[selectedIndex,targetRatio]);(0,${reactNs}.useEffect)(()=>{const V18=globalThis.__t3StardustV18;const canvas=canvasRef.current,wrap=wrapRef.current;if(!V18||!canvas||!wrap)return;const ctx=canvas.getContext("2d");if(!ctx)return;if(!offRef.current)offRef.current=document.createElement("canvas");const off=offRef.current,octx=off.getContext("2d");if(!octx)return;if(!particlesRef.current){const pool=V18.createStarshipParticles(56);V18.prewarmStarshipParticles(pool,stateRef.current.val);particlesRef.current=pool}const particles=particlesRef.current;const reduced=Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);let raf=0,lastTs=performance.now();const drawFrame=now=>{if(document.hidden){raf=0;canvas.dataset.renderState="sleeping";return}const layoutW=wrap.clientWidth;if(layoutW<2){raf=0;return}const st=stateRef.current;const activeMotion=st.dragging||st.hitstop>0||st.flash>0.01||st.shake>0.02||Math.abs(st.recoil)>0.08||st.chroma>0.01||st.shock>0.01||Math.abs(st.target-st.val)>0.001;if(activeMotion){st.lastActivityMs=now}else if(!reduced&&st.hasPainted&&now-st.lastActivityMs>=IDLE_SLEEP_MS){raf=0;canvas.dataset.renderState="sleeping";return}const cssW=Math.max(120,Math.min(520,Math.round(layoutW))),cssH=TRACK_H,dpr=Math.min(2,window.devicePixelRatio||1),cw=Math.round(cssW*dpr),ch=Math.round(cssH*dpr),needsResize=canvas.width!==cw||canvas.height!==ch;if(!reduced&&!activeMotion&&!needsResize&&st.hasPainted&&now-st.lastIdlePaintMs<IDLE_FRAME_MS){raf=requestAnimationFrame(drawFrame);return}const dt=Math.min(0.05,Math.max(0.001,(now-lastTs)/1000));lastTs=now;st.lastIdlePaintMs=now;if(needsResize){canvas.width=cw;canvas.height=ch;off.width=cw;off.height=ch}if(reduced){st.val=st.target;st.hitstop=st.flash=st.shake=st.recoil=st.chroma=st.shock=0}else if(st.hitstop>0){st.hitstop=Math.max(0,st.hitstop-dt)}else{st.t+=dt;st.val+=(st.target-st.val)*(st.dragging?0.45:0.24);if(Math.abs(st.target-st.val)<0.0005)st.val=st.target;st.flash=Math.max(0,st.flash-dt*4.6);st.shake=Math.max(0,st.shake-dt*6.4);st.recoil*=Math.pow(0.0008,dt);if(Math.abs(st.recoil)<0.05)st.recoil=0;st.chroma=Math.max(0,st.chroma-dt*7.2);st.shock=Math.max(0,st.shock-dt*4.5)}const well=wellRef.current;if(well){if(!reduced&&st.shake>0.02){well.style.transform="translate3d("+(Math.sin(now*0.095)*1.2*st.shake).toFixed(2)+"px,"+(Math.cos(now*0.13)*0.8*st.shake).toFixed(2)+"px,0)"}else if(well.style.transform){well.style.transform=""}}const kx=PAD+st.val*(cssW-PAD*2)+st.recoil,ky=cssH/2;const sceneW=cssW/SCENE_SCALE,sceneKx=kx/SCENE_SCALE;octx.setTransform(dpr*SCENE_SCALE,0,0,dpr*SCENE_SCALE,0,0);octx.clearRect(0,0,sceneW,SCENE_H);const{nx,ny,angle}=V18.drawStarshipScene(octx,sceneW,SCENE_H,st.val,sceneKx,st.t,particles,st.shock);if(!reduced&&st.hitstop<=0)V18.stepStarshipParticles(particles,dt,st.val,nx,ny,angle,sceneW);octx.setTransform(dpr,0,0,dpr,0,0);for(let i=0;i<count;i++){const dx=count<=1?cssW/2:PAD+(i/(count-1))*(cssW-PAD*2);octx.fillStyle=i<=st.lastIdx?"rgba(255,255,255,0.88)":"rgba(255,255,255,0.24)";octx.beginPath();octx.arc(dx,cssH-2.6,i===st.lastIdx?1.35:0.85,0,Math.PI*2);octx.fill()}if(!reduced&&st.flash>0.01){octx.save();octx.fillStyle=V18.sampleStarshipFlash(st.val);octx.globalAlpha=st.flash;octx.fillRect(0,0,cssW,cssH);octx.restore()}ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cw,ch);ctx.drawImage(off,0,0);ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);const kw=LENS_W+st.chroma*1.8,kh=LENS_H-st.chroma*0.8,kr=kh/2;ctx.save();ctx.shadowColor="rgba(0,0,0,0.42)";ctx.shadowBlur=st.dragging?10:6;ctx.shadowOffsetY=1.5;ctx.fillStyle="rgba(0,0,0,0.18)";ctx.beginPath();ctx.roundRect(kx-kw/2,ky-kh/2,kw,kh,kr);ctx.fill();ctx.restore();ctx.save();ctx.beginPath();ctx.roundRect(kx-kw/2,ky-kh/2,kw,kh,kr);ctx.clip();const mag=st.dragging?1.28:1.18,sw=(kw/mag)*dpr,sh=(kh/mag)*dpr,sx=Math.max(0,Math.min(cw-sw,kx*dpr-sw/2)),sy=Math.max(0,Math.min(ch-sh,ky*dpr-sh/2));ctx.drawImage(off,sx,sy,sw,sh,kx-kw/2,ky-kh/2,kw,kh);const disp=0.8+st.chroma*1.6;ctx.globalCompositeOperation="screen";ctx.globalAlpha=0.16+st.chroma*0.22;ctx.drawImage(off,Math.max(0,sx-disp*dpr),sy,sw,sh,kx-kw/2-disp,ky-kh/2,kw,kh);ctx.drawImage(off,Math.min(cw-sw,sx+disp*dpr),sy,sw,sh,kx-kw/2+disp,ky-kh/2,kw,kh);ctx.globalCompositeOperation="source-over";ctx.globalAlpha=1;const gg=ctx.createLinearGradient(kx,ky-kh/2,kx,ky+kh/2);gg.addColorStop(0,"rgba(255,255,255,0.34)");gg.addColorStop(0.22,"rgba(255,255,255,0.02)");gg.addColorStop(0.82,"rgba(255,255,255,0.01)");gg.addColorStop(1,"rgba(255,255,255,0.22)");ctx.fillStyle=gg;ctx.fillRect(kx-kw/2,ky-kh/2,kw,kh);ctx.fillStyle="rgba(255,255,255,0.68)";ctx.beginPath();ctx.ellipse(kx-1.2,ky-kh*0.35,kw*0.26,kh*0.06,0,0,Math.PI*2);ctx.fill();ctx.restore();const rg=ctx.createLinearGradient(kx,ky-kh/2,kx,ky+kh/2);rg.addColorStop(0,"rgba(255,255,255,0.92)");rg.addColorStop(0.5,"rgba(255,255,255,0.28)");rg.addColorStop(1,V18.sampleStarshipAccent(st.val));ctx.strokeStyle=rg;ctx.lineWidth=st.dragging||st.chroma>0.2?1.4:1.1;ctx.beginPath();ctx.roundRect(kx-kw/2+0.55,ky-kh/2+0.55,kw-1.1,kh-1.1,kr);ctx.stroke();ctx.restore();st.hasPainted=!0;canvas.dataset.renderState=reduced?"sleeping":"active";raf=reduced?0:requestAnimationFrame(drawFrame)};const wake=()=>{const now=performance.now();stateRef.current.lastActivityMs=now;canvas.dataset.renderState=reduced?"sleeping":"active";if(!raf){lastTs=now;raf=requestAnimationFrame(drawFrame)}};wakeLoopRef.current=wake;wake();let ro;if(typeof ResizeObserver!=="undefined"){ro=new ResizeObserver(()=>wake());ro.observe(wrap)}return()=>{wakeLoopRef.current=null;if(raf)cancelAnimationFrame(raf);if(wellRef.current)wellRef.current.style.transform="";ro?.disconnect()}},[count]);if(count<2)return null;const V18=globalThis.__t3StardustV18;const zh=globalThis.__t3QuotaUi?globalThis.__t3QuotaUi.isZh():!0;const shortLbl=o=>{const id=String(o.id||o.label||"").toLowerCase();if(!zh)return o.label;if(id==="none"||id==="off")return"关";if(id==="minimal")return"极低";if(id==="low")return"低";if(id==="medium")return"中";if(id==="high")return"高";if(id==="xhigh")return"超高";if(id==="max"||id==="ultra")return"Max";return o.label};const activeOpt=options[selectedIndex]||options[0];const activeColor=V18?V18.sampleStarshipAccent(targetRatio):"#3cf6ff";const storyKey=dragStory||(V18?V18.starshipStoryAtRatio(targetRatio):"");const storyTxt=(globalThis.__t3QuotaUi?.translateStarshipStory?globalThis.__t3QuotaUi.translateStarshipStory(storyKey):storyKey).split("·")[0].trim();const p2i=cx=>{const rect=wrapRef.current?.getBoundingClientRect();if(!rect||rect.width<=0||count<=1)return{ratio:targetRatio,idx:selectedIndex};let raw=Math.max(0,Math.min(1,(cx-rect.left-PAD)/Math.max(20,rect.width-PAD*2)));for(let i=0;i<count;i++){const det=i/(count-1);if(Math.abs(raw-det)<SNAP){raw=det;break}}return{ratio:raw,idx:Math.round(raw*(count-1))}};const commit=(idx,snd=!0)=>{const opt=options[idx];if(!opt||disabled)return;if(opt.id!==selectedId){if(snd)chime(count<=1?0:idx/(count-1));onPick(opt.id)}};const permTrig=document.querySelector("[data-composer-permissions-trigger]");const curPermTxt=((permTrig?.getAttribute("aria-label")||permTrig?.textContent||"")).toLowerCase();const curPermId=/full|完全/.test(curPermTxt)?"full-access":/edit|编辑/.test(curPermTxt)?"auto-accept-edits":/supervised|ask|approval|监督|询问|审批/.test(curPermTxt)?"approval-required":"auto";return(0,${jsxNs}.jsxs)("div",{"data-cosmic-effort-slider":"","data-cosmic-scene":"starship","data-quota-ui-managed":"true",className:disabled?"opacity-60":"",onPointerEnter:()=>wakeLoopRef.current?.(),onFocus:()=>wakeLoopRef.current?.(),children:[(0,${jsxNs}.jsxs)("div",{"data-cosmic-embed-head":"",children:[(0,${jsxNs}.jsxs)("b",{children:[(0,${jsxNs}.jsx)("span",{"aria-hidden":"true","data-cosmic-state-dot":"",style:{background:activeColor,boxShadow:"0 0 6px "+activeColor}}),(0,${jsxNs}.jsx)("span",{className:"shrink-0","data-cosmic-level-heading":"",children:(zh?"推理 · ":"Effort · ")+shortLbl(activeOpt)}),(0,${jsxNs}.jsx)("span",{className:"truncate","data-cosmic-story":storyKey,children:"· "+storyTxt},storyKey)]}),(0,${jsxNs}.jsx)("span",{className:"shrink-0 tabular-nums",style:{color:"var(--v9-fg-3)",fontSize:"10px"},children:zh?count+" 档":count+" lvls"})]}),(0,${jsxNs}.jsx)("div",{ref:wellRef,"data-cosmic-stage-well":"",children:(0,${jsxNs}.jsx)("div",{ref:wrapRef,role:"slider",tabIndex:-1,"aria-valuemin":0,"aria-valuemax":count-1,"aria-valuenow":selectedIndex,"data-cosmic-track":"",className:disabled?"pointer-events-none":dragging?"cursor-grabbing":"cursor-grab",onPointerDown:ev=>{if(disabled||ev.button!==0)return;try{ev.currentTarget.setPointerCapture(ev.pointerId)}catch{}setDragging(!0);stateRef.current.dragging=!0;const{ratio,idx}=p2i(ev.clientX);stateRef.current.target=ratio;stateRef.current.val=ratio;if(V18)setDragStory(V18.starshipStoryAtRatio(ratio));wakeLoopRef.current?.();if(idx!==stateRef.current.lastIdx){applyJuice(stateRef.current,idx,stateRef.current.lastIdx);stateRef.current.lastIdx=idx;commit(idx,!0)}},onPointerMove:ev=>{if(!stateRef.current.dragging||disabled)return;const{ratio,idx}=p2i(ev.clientX);stateRef.current.target=ratio;if(V18){const ns=V18.starshipStoryAtRatio(ratio);setDragStory(p=>p===ns?p:ns)}if(idx!==stateRef.current.lastIdx){applyJuice(stateRef.current,idx,stateRef.current.lastIdx);stateRef.current.lastIdx=idx;commit(idx,!0)}},onPointerUp:()=>{if(!stateRef.current.dragging)return;stateRef.current.dragging=!1;setDragging(!1);setDragStory(null);const idx=Math.round(stateRef.current.target*(count-1));stateRef.current.target=count<=1?0:idx/(count-1);commit(idx,!1);wakeLoopRef.current?.()},onPointerCancel:()=>{if(!stateRef.current.dragging)return;stateRef.current.dragging=!1;setDragging(!1);setDragStory(null);stateRef.current.target=targetRatio;wakeLoopRef.current?.()},children:(0,${jsxNs}.jsx)("canvas",{ref:canvasRef,"aria-hidden":"true",className:"pointer-events-none absolute inset-0 block size-full rounded-full"})})}),(0,${jsxNs}.jsx)("div",{"data-cosmic-tier-scale":"",children:options.map((o,idx)=>(0,${jsxNs}.jsx)("button",{type:"button",role:"radio","aria-checked":idx===selectedIndex,disabled,"data-effort-row":!0,"data-effort-level":!0,tabIndex:idx===selectedIndex?0:-1,title:o.description||o.label,onClick:()=>{applyJuice(stateRef.current,idx,stateRef.current.lastIdx);stateRef.current.lastIdx=idx;commit(idx,!0);wakeLoopRef.current?.()},children:shortLbl(o)},o.id))}),(0,${jsxNs}.jsxs)("div",{"data-v9-perm-row":"",children:[(0,${jsxNs}.jsx)("span",{className:"shrink-0",children:zh?"访问权限":"Permissions"}),(0,${jsxNs}.jsx)("div",{"data-v9-perm-seg":"",role:"radiogroup",children:[{id:"full-access",zh:"完全",en:"Full",tz:"完全访问：免确认执行命令与编辑",te:"Full access: allow commands and edits without prompts"},{id:"auto",zh:"自动",en:"Auto",tz:"自动：常规操作由提供方自动批准",te:"Auto: provider approves routine actions"},{id:"auto-accept-edits",zh:"自动编辑",en:"Edits",tz:"自动接受编辑：自动批准文件编辑，其他操作仍询问",te:"Auto-accept edits: approve file edits, ask for other actions"},{id:"approval-required",zh:"需审批",en:"Ask",tz:"受监督：执行命令和文件更改前均询问",te:"Supervised: ask before commands and file changes"}].map(pm=>{const active=pm.id===curPermId;return(0,${jsxNs}.jsx)("button",{type:"button","data-v9-perm-opt":"",role:"radio","aria-checked":active,title:zh?pm.tz:pm.te,onClick:ev=>{ev.stopPropagation();if(active)return;if(globalThis.__t3QuotaUi?.selectPermissionMode){globalThis.__t3QuotaUi.selectPermissionMode(pm.id,()=>setPermTick(x=>x+1));setTimeout(()=>setPermTick(x=>x+1),160)}else if(permTrig){permTrig.click()}},children:zh?pm.zh:pm.en},pm.id)})})]})]})}`;
+    const monoSliderFn = `function __T3EffortSlider({options,selectedId,disabled,onPick}){const trackRef=(0,${reactNs}.useRef)(null);const dragRef=(0,${reactNs}.useRef)(!1);const[,setLangTick]=(0,${reactNs}.useState)(0);const[,setPermTick]=(0,${reactNs}.useState)(0);const[dragPct,setDragPct]=(0,${reactNs}.useState)(null);const count=Math.max(1,options.length);const foundIdx=options.findIndex(o=>o.id===selectedId);const selectedIndex=Math.max(0,foundIdx);(0,${reactNs}.useEffect)(()=>{if(!globalThis.__t3QuotaUi?.subscribe)return;return globalThis.__t3QuotaUi.subscribe(()=>setLangTick(x=>x+1))},[]);(0,${reactNs}.useEffect)(()=>{const trig=document.querySelector("[data-composer-permissions-trigger]");if(!trig||typeof MutationObserver==="undefined")return;const obs=new MutationObserver(()=>setPermTick(x=>x+1));obs.observe(trig,{attributes:!0,childList:!0,characterData:!0,subtree:!0});return()=>obs.disconnect()},[]);if(count<2)return null;const zh=globalThis.__t3QuotaUi?globalThis.__t3QuotaUi.isZh():!0;const shortLbl=o=>{const id=String(o.id||o.label||"").toLowerCase();if(!zh)return o.label;if(id==="none"||id==="off")return"关";if(id==="minimal")return"极低";if(id==="low")return"低";if(id==="medium")return"中";if(id==="high")return"高";if(id==="xhigh")return"超高";if(id==="max"||id==="ultra")return"Max";return o.label};const activeOpt=options[selectedIndex]||options[0];const snapPct=Math.round(((selectedIndex+1)/count)*100);const minPct=(0.5/count)*100;const maxPct=((count-0.5)/count)*100;const snapThumbPct=Number((((selectedIndex+0.5)/count)*100).toFixed(2));const thumbPct=dragPct!==null?dragPct:snapThumbPct;const commit=idx=>{const opt=options[idx];if(!opt||disabled)return;if(opt.id!==selectedId)onPick(opt.id)};const fromClientX=cx=>{const rect=trackRef.current?.getBoundingClientRect();if(!rect||rect.width<=0)return{idx:selectedIndex,pct:snapThumbPct};const raw=Math.max(0,Math.min(1,(cx-rect.left)/rect.width));const idx=Math.min(count-1,Math.max(0,Math.floor(raw*count)));return{idx,pct:Math.max(minPct,Math.min(maxPct,raw*100))}};const permTrig=document.querySelector("[data-composer-permissions-trigger]");const curPermTxt=((permTrig?.getAttribute("aria-label")||permTrig?.textContent||"")).toLowerCase();const curPermId=/full|完全/.test(curPermTxt)?"full-access":/edit|编辑/.test(curPermTxt)?"auto-accept-edits":/supervised|ask|approval|监督|询问|审批/.test(curPermTxt)?"approval-required":"auto";const detents=[];for(let i=0;i<count;i++)detents.push(i);return(0,${jsxNs}.jsxs)("div",{"data-cosmic-effort-slider":"","data-mono-glass-effort":"true","data-quota-ui-managed":"true",className:disabled?"opacity-60":"",children:[(0,${jsxNs}.jsxs)("div",{"data-mono-eff-head":"",children:[(0,${jsxNs}.jsx)("span",{"data-mono-eff-lbl":"",children:zh?"推理强度":"Reasoning"}),(0,${jsxNs}.jsx)("span",{"data-mono-eff-val":"",children:shortLbl(activeOpt)+" · "+snapPct+"%"})]}),(0,${jsxNs}.jsxs)("div",{ref:trackRef,role:"slider",tabIndex:0,"aria-label":zh?"推理强度":"Reasoning effort","aria-valuemin":0,"aria-valuemax":count-1,"aria-valuenow":selectedIndex,"data-mono-slider-wrap":"","data-dragging":dragPct!==null?"true":"false",className:disabled?"pointer-events-none":"",onKeyDown:ev=>{if(disabled)return;if(ev.key==="ArrowLeft"||ev.key==="ArrowDown"){ev.preventDefault();commit(Math.max(0,selectedIndex-1))}else if(ev.key==="ArrowRight"||ev.key==="ArrowUp"){ev.preventDefault();commit(Math.min(count-1,selectedIndex+1))}},onPointerDown:ev=>{if(disabled||ev.button!==0)return;try{ev.currentTarget.setPointerCapture(ev.pointerId)}catch{}dragRef.current=!0;const{idx,pct}=fromClientX(ev.clientX);setDragPct(pct);commit(idx)},onPointerMove:ev=>{if(!dragRef.current||disabled)return;const{idx,pct}=fromClientX(ev.clientX);setDragPct(pct);commit(idx)},onPointerUp:ev=>{if(!dragRef.current)return;dragRef.current=!1;const{idx}=fromClientX(ev.clientX);setDragPct(null);commit(idx)},onPointerCancel:()=>{dragRef.current=!1;setDragPct(null)},children:[(0,${jsxNs}.jsxs)("div",{"data-mono-track":"",children:[(0,${jsxNs}.jsx)("div",{"data-mono-fill":"",style:{width:thumbPct+"%"}}),(0,${jsxNs}.jsx)("div",{"data-mono-detents":"",style:{gridTemplateColumns:"repeat("+count+",minmax(0,1fr))"},children:detents.map(i=>(0,${jsxNs}.jsx)("span",{},i))})]}),(0,${jsxNs}.jsxs)("div",{"data-lg-thumb":"",style:{left:thumbPct+"%"},"aria-hidden":!0,children:[(0,${jsxNs}.jsx)("span",{"data-lg-thumb-warp":""}),(0,${jsxNs}.jsx)("span",{"data-lg-thumb-sheen":""})]})]}),(0,${jsxNs}.jsx)("div",{"data-mono-steps":"",style:{gridTemplateColumns:"repeat("+count+",minmax(0,1fr))"},children:options.map((o,idx)=>(0,${jsxNs}.jsxs)("button",{type:"button",role:"radio","aria-checked":idx===selectedIndex,disabled,"data-effort-row":!0,"data-effort-level":!0,"data-passed":idx<=selectedIndex?"true":"false",tabIndex:idx===selectedIndex?0:-1,title:o.description||o.label,onClick:()=>commit(idx),children:[(0,${jsxNs}.jsx)("i",{"aria-hidden":!0}),(0,${jsxNs}.jsx)("span",{children:shortLbl(o)})]},o.id))}),(0,${jsxNs}.jsxs)("div",{"data-v9-perm-row":"",children:[(0,${jsxNs}.jsx)("span",{className:"shrink-0",children:zh?"权限":"Access"}),(0,${jsxNs}.jsx)("div",{"data-v9-perm-seg":"",role:"radiogroup",children:[{id:"full-access",zh:"完全",en:"Full",tz:"完全访问：免确认执行命令与编辑",te:"Full access: allow commands and edits without prompts"},{id:"auto",zh:"自动",en:"Auto",tz:"自动：常规操作由提供方自动批准",te:"Auto: provider approves routine actions"},{id:"auto-accept-edits",zh:"编辑",en:"Edits",tz:"自动接受编辑：自动批准文件编辑，其他操作仍询问",te:"Auto-accept edits: approve file edits, ask for other actions"},{id:"approval-required",zh:"审批",en:"Ask",tz:"受监督：执行命令和文件更改前均询问",te:"Supervised: ask before commands and file changes"}].map(pm=>{const active=pm.id===curPermId;return(0,${jsxNs}.jsx)("button",{type:"button","data-v9-perm-opt":"",role:"radio","aria-checked":active,title:zh?pm.tz:pm.te,onClick:ev=>{ev.stopPropagation();if(active)return;if(globalThis.__t3QuotaUi?.selectPermissionMode){globalThis.__t3QuotaUi.selectPermissionMode(pm.id,()=>setPermTick(x=>x+1));setTimeout(()=>setPermTick(x=>x+1),160)}else if(permTrig){permTrig.click()}},children:zh?pm.zh:pm.en},pm.id)})})]})]})}`;
 
     if (out.includes("function __T3EffortSlider(")) {
-      out = out.replace(/function __T3EffortSlider\([\s\S]*?\}\n/, () => `${v18SliderFn}\n`);
+      out = out.replace(/function __T3EffortSlider\([\s\S]*?\}\n/, () => `${monoSliderFn}\n`);
     } else {
       const xrRegex = /([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\.map\(\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)=>\(0,([A-Za-z0-9_$]+)\.jsx\)\(([A-Za-z0-9_$]+),\{label:\3\.label,selected:\3\.id===([A-Za-z0-9_$]+),tabStop:[A-Za-z0-9_$]+\?\3\.id===\7:\4===0,description:\3\.description,isDefault:\3\.isDefault,disabled:([A-Za-z0-9_$]+),onPick:\(\)=>([A-Za-z0-9_$]+)\.changeSelect\(([A-Za-z0-9_$]+)\.descriptor,\3\.id\)\},\3\.id\)\)/;
       if (xrRegex.test(out)) {
@@ -2994,7 +3232,7 @@ function patchChatTopbarBundle(src) {
           (full, fV, eOpts, _opt, _idx, jNs, _qR, selId, disV, traitsV, ctrlV) =>
             `${fV}=${eOpts}.length>=2?(0,${jNs}.jsx)(__T3EffortSlider,{options:${eOpts},selectedId:${selId},disabled:${disV},onPick:__id=>${traitsV}.changeSelect(${ctrlV}.descriptor,__id)}):${full.slice(fV.length + 1)}`,
         );
-        out += `\n${v18SliderFn}\n`;
+        out += `\n${monoSliderFn}\n`;
       }
     }
   }
@@ -3004,8 +3242,8 @@ function patchChatTopbarBundle(src) {
   //    - Right Sidebar Context Breakdown & multi-provider 20-Cell LED Fuel Matrix
   if (jsxNs && !out.includes("function __T3ComposerTelemetryStrip(")) {
     const watchArcHelpers = `function __T3WatchArc({remaining,tone,paceTone,size=15}){const r=5.6,c=2*Math.PI*r,l=Math.max(0,Math.min(100,Number.isFinite(remaining)?remaining:0)),off=c*(1-l/100),ang=((l/100)*360-90)*(Math.PI/180),cx=8+r*Math.cos(ang),cy=8+r*Math.sin(ang);const stroke=tone==="danger"?"#ef4444":(tone==="warn"||paceTone==="fast")?"#f59e0b":paceTone==="good"?"#10b981":"currentColor";return(0,${jsxNs}.jsxs)("svg",{width:size,height:size,viewBox:"0 0 16 16",fill:"none","aria-hidden":!0,className:"shrink-0",children:[(0,${jsxNs}.jsx)("circle",{cx:"8",cy:"8",r:r,stroke:"currentColor",strokeWidth:"1.9",opacity:"0.16"}),l>0?(0,${jsxNs}.jsxs)(${jsxNs}.Fragment,{children:[(0,${jsxNs}.jsx)("circle",{cx:"8",cy:"8",r:r,stroke:stroke,strokeWidth:"1.9",strokeLinecap:"round",strokeDasharray:c,strokeDashoffset:off,transform:"rotate(-90 8 8)"}),(0,${jsxNs}.jsx)("circle",{cx:cx,cy:cy,r:"1.5",fill:"var(--background)",stroke:"var(--foreground)",strokeWidth:"0.95"})]}):null]})}
-function __T3ComposerTelemetryStrip({threadRef,threadDetail,usage,providers,providerInstanceId,activeModel,runs,activeThread,isWorking,onCompact,compactDisabled}){const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);const refKey=threadRef&&threadRef.environmentId&&threadRef.threadId?threadRef.environmentId+"::"+threadRef.threadId:"";(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const u1=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));const u2=globalThis.__t3QuotaUi?.subscribeComposerLive?.(k=>{if(!k||!refKey||k===refKey)setTick(x=>x+1)});return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof u1==="function")u1();if(typeof u2==="function")u2()}},[refKey]);(0,${reactNs}.useEffect)(()=>{globalThis.__t3QuotaUi?.setCompactHandler?.(onCompact,Boolean(compactDisabled||isWorking));return()=>globalThis.__t3QuotaUi?.setCompactHandler?.(null,!1)},[onCompact,compactDisabled,isWorking]);const qApi=globalThis.__t3QuotaUi;const live=qApi?.getComposerLive?.(threadRef)||null;const effDetail=live?live.threadDetail:threadDetail;const effUsage=live?live.contextWindow:usage;const effProviders=live?live.providers:providers;const effProvId=live?live.providerInstanceId:providerInstanceId;const effModel=(live&&live.activeModel)||activeModel;const tel=(0,${reactNs}.useMemo)(()=>{if(effDetail&&threadRef&&globalThis.__t3QuotaUi?.publishThreadTelemetry){return globalThis.__t3QuotaUi.publishThreadTelemetry(threadRef,effDetail)}return null},[threadRef,effDetail]);const zh=qApi?qApi.isZh():!0;const hasWins=p=>Boolean(p&&Array.isArray(p.usageLimits?.windows)&&p.usageLimits.windows.some(w=>w&&w.id!=="custom_api"&&Number.isFinite(w.usedPercent))&&!p.usageLimits.unavailable);const allQuotaProvs=Array.isArray(effProviders)?effProviders.filter(hasWins):[];const orderedProvs=allQuotaProvs.slice().sort((a,b)=>(a.instanceId===effProvId?0:1)-(b.instanceId===effProvId?0:1));const multiProv=orderedProvs.length>1;const driverTotals={};const driverSeen={};for(const p of orderedProvs){const dk=String(p.driverKind||p.driver||p.provider||"other");driverTotals[dk]=(driverTotals[dk]||0)+1}const provItems=orderedProvs.map((p,pIdx)=>{const dk=String(p.driverKind||p.driver||p.provider||"other");driverSeen[dk]=(driverSeen[dk]||0)+1;const idx=driverSeen[dk],total=driverTotals[dk];const isCur=p.instanceId===effProvId;const split=qApi?.splitProviderWindows?qApi.splitProviderWindows(p,isCur?effModel:null,multiProv?1:2):{inline:[],sibling:[],overflowCount:0};let base=/antigravity/i.test(dk)?"AG":/claude/i.test(dk)?"Claude":/codex|openai/i.test(dk)?"Codex":/cursor/i.test(dk)?"Cursor":/grok|xai/i.test(dk)?"Grok":/gemini/i.test(dk)?"Gemini":String(p.displayName||dk).split(/\\s+/)[0].slice(0,8);const pShort=total>1?base+idx:base;return{prov:p,key:p.instanceId||p.id||(dk+":"+pIdx),isCur,dk,pShort,total,topWins:split.inline,overflowCount:split.overflowCount}}).filter(it=>it.topWins.length>0);const cs=effUsage&&qApi?.computeContextSplit?qApi.computeContextSplit(effUsage,tel):{maxTok:effUsage?.maxTokens>0?effUsage.maxTokens:null,usedTok:effUsage?.usedTokens??0,usedPct:Number.isFinite(effUsage?.usedPercentage)?Math.round(effUsage.usedPercentage):null,lt:tel?.latestWithCache||tel?.latest||null,cachedTok:0,uncachedTok:effUsage?.usedTokens??0};const{maxTok,usedTok,usedPct,cachedTok,uncachedTok}=cs;const liveTtft=isWorking&&tel?.latest?.ttftMs!=null?tel.latest.ttftMs:null;if(!effUsage&&provItems.length===0&&liveTtft===null)return null;const usedShort=effUsage?(qApi?.fmtCompactTok?.(usedTok,!0)||""):"";const maxShort=maxTok?(qApi?.fmtCompactTok?.(maxTok,!0)||""):"";const ctxBtnCls="t3-tel-btn"+(usedPct!==null&&usedPct>=90?" t3-tel-btn-danger":usedPct!==null&&usedPct>=80?" t3-tel-btn-warn":"");return(0,${jsxNs}.jsxs)("div",{"data-slot":"composer-telemetry-strip","data-quota-ui-managed":"true",className:"t3-tel-strip",children:[(0,${jsxNs}.jsxs)("div",{className:"t3-tel-group",children:[effUsage?(0,${jsxNs}.jsxs)("span",{className:ctxBtnCls,style:{cursor:"default"},children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.72},children:zh?"上下文":"Ctx"}),(0,${jsxNs}.jsxs)("span",{className:"t3-tel-mini-bar",children:[maxTok&&cachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-cached",style:{width:Math.min(100,(cachedTok/maxTok)*100)+"%"}}):null,maxTok&&uncachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:Math.min(100,(uncachedTok/maxTok)*100)+"%"}}):null,!maxTok&&usedPct!==null?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:usedPct+"%"}}):null]}),usedShort?(0,${jsxNs}.jsx)("span",{style:{opacity:0.65},children:maxShort?usedShort+"/"+maxShort:usedShort}):null,usedPct!==null?(0,${jsxNs}.jsx)("span",{style:{color:usedPct>=90?"#ef4444":usedPct>=80?"#f59e0b":"var(--v9-fg)",fontWeight:600},children:usedPct+"%"}):null]}):null,liveTtft!==null?(0,${jsxNs}.jsxs)("span",{className:"t3-tel-btn",style:{cursor:"default"},children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.55},children:"TTFT"}),(0,${jsxNs}.jsx)("span",{children:qApi?.fmtDurationMs?.(liveTtft)})]}):null]}),(0,${jsxNs}.jsx)("div",{className:"t3-tel-group t3-tel-group-scroll",children:provItems.map(item=>(0,${jsxNs}.jsxs)("span",{className:"t3-tel-btn",style:{cursor:"default"},title:item.prov.displayName||item.pShort,children:[item.topWins.map((w,idx)=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),tone:"ok",paceTone:"neutral",shortTag:w.label};const displayTag=multiProv?(/antigravity/i.test(item.dk)&&/^(gemini|claude|gpt)/i.test(String(w.label||""))?(item.total>1?item.pShort+" "+g.shortTag:g.shortTag):item.pShort):g.shortTag;return(0,${jsxNs}.jsxs)("span",{className:"inline-flex items-center gap-1",children:[idx>0?(0,${jsxNs}.jsx)("span",{style:{opacity:0.35},children:"·"}):null,(0,${jsxNs}.jsx)(__T3WatchArc,{remaining:g.remaining,tone:g.tone,paceTone:g.paceTone,size:15}),(0,${jsxNs}.jsx)("span",{style:{opacity:0.72},children:displayTag}),(0,${jsxNs}.jsx)("span",{className:g.tone==="danger"?"t3-q-danger":g.tone==="warn"?"t3-q-warn":"",style:{fontWeight:600,color:g.tone==="ok"?"var(--v9-fg)":void 0},children:g.remaining+"%"})]},w.id||idx)}),!multiProv&&item.overflowCount>0?(0,${jsxNs}.jsx)("span",{style:{opacity:0.55},children:"+"+item.overflowCount}):null]},item.key))})]})}
-function __T3LedQuotaSidebar(props){const{providerInstanceId,providers,activeModel,model,Fallback}=props;const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const u=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof u==="function")u()}},[]);const qApi=globalThis.__t3QuotaUi;const zh=qApi?qApi.isZh():!0;const hasWins=p=>Boolean(p&&Array.isArray(p.usageLimits?.windows)&&p.usageLimits.windows.some(w=>w&&w.id!=="custom_api"&&Number.isFinite(w.usedPercent))&&!p.usageLimits.unavailable);const allQuotaProvs=Array.isArray(providers)?providers.filter(hasWins):[];if(allQuotaProvs.length===0)return Fallback?(0,${jsxNs}.jsx)(Fallback,{...props}):null;const orderedProvs=allQuotaProvs.slice().sort((a,b)=>(a.instanceId===providerInstanceId?0:1)-(b.instanceId===providerInstanceId?0:1));const cells=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19];const openLimits=()=>{try{const raw=window.localStorage.getItem("usage-page-preferences:v1");const pref=raw?JSON.parse(raw):{};pref.tab="limits";window.localStorage.setItem("usage-page-preferences:v1",JSON.stringify(pref))}catch{}const link=document.querySelector('a[href="/usage"], a[href*="/usage"]');if(link)link.click()};return(0,${jsxNs}.jsx)("section",{className:"t3-tel-section","data-thread-details-telemetry":"usage","data-quota-ui-managed":"true",children:orderedProvs.map((prov,pIdx)=>{const isCur=prov.instanceId===providerInstanceId;const mdl=isCur?(activeModel||model||null):null;const split=qApi?.splitProviderWindows?qApi.splitProviderWindows(prov,mdl,isCur?2:1):{inline:[],sibling:[],all:[]};if(split.all.length===0)return null;const provTitle=prov?.displayName||prov?.driver||"";const mdlShort=mdl?String(mdl).split("/").pop():"";const planLabel=prov?.auth?.label||"";const headerText=mdlShort?provTitle+" · "+mdlShort:provTitle;return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-prov-block",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2 text-xs",children:[(0,${jsxNs}.jsx)("span",{className:"truncate font-semibold text-foreground",title:headerText,children:headerText}),(0,${jsxNs}.jsx)("button",{type:"button",className:"shrink-0 text-2xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors",onClick:openLimits,title:zh?"打开完整配额面板":"Open full limits panel",children:planLabel||(zh?"完整面板":"Limits")})]}),split.inline.map(w=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),used:Math.round(w.usedPercent),resetsInMs:null,timeRemaining:null,tone:"ok",paceTone:"neutral"};const ledCls=g.tone==="danger"?"t3-tel-led-danger":(g.tone==="warn"||g.paceTone==="fast")?"t3-tel-led-warn":g.paceTone==="good"?"t3-tel-led-ok":"t3-tel-led-neutral";const lbl=qApi?.translateWindowLabel?qApi.translateWindowLabel(w.label||w.kind||w.id||""):(w.label||w.id);const resetTxt=g.resetsInMs!==null&&g.resetsInMs>0?(zh?(qApi.fmtDurLong(g.resetsInMs)+"后重置"):("resets in "+qApi.fmtDurLong(g.resetsInMs))):(zh?("已用 "+g.used+"%"):(g.used+"% used"));return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-card",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2",children:[(0,${jsxNs}.jsxs)("div",{className:"flex min-w-0 items-center gap-1.5",children:[(0,${jsxNs}.jsx)(__T3WatchArc,{remaining:g.remaining,tone:g.tone,paceTone:g.paceTone,size:18}),(0,${jsxNs}.jsx)("span",{className:"truncate text-xs font-medium text-foreground",children:lbl})]}),(0,${jsxNs}.jsx)("span",{className:"shrink-0 font-mono text-sm font-semibold "+(g.tone==="danger"?"t3-q-danger":g.tone==="warn"?"t3-q-warn":"text-foreground"),children:g.remaining+"%"})]}),(0,${jsxNs}.jsx)("div",{className:"t3-tel-led-row","aria-hidden":!0,children:cells.map(i=>{const th=i*5,full=g.remaining>=th+5,half=!full&&g.remaining>th;return(0,${jsxNs}.jsx)("span",{className:"t3-tel-led-cell"+(full?" "+ledCls:half?" "+ledCls+" t3-tel-led-half":"")},i)})}),g.timeRemaining!==null?(0,${jsxNs}.jsxs)("div",{className:"t3-tel-pace-track","aria-hidden":!0,children:[(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-bg"}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-fill",style:{width:g.timeRemaining+"%"}}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-needle",style:{left:g.timeRemaining+"%"}})]}):null,(0,${jsxNs}.jsx)("div",{className:"flex items-center justify-between gap-2 text-2xs text-muted-foreground",children:(0,${jsxNs}.jsx)("span",{className:"truncate",children:resetTxt})})]},w.id||lbl)}),split.sibling.length>0?(0,${jsxNs}.jsxs)("div",{className:"mt-1 flex flex-col gap-1.5",children:[(0,${jsxNs}.jsx)("div",{className:"text-2xs text-muted-foreground/80",children:zh?"其他模型配额池":"Other model pools"}),split.sibling.map(w=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),tone:"ok"};const lbl=qApi?.translateWindowLabel?qApi.translateWindowLabel(w.label||w.kind||w.id||""):(w.label||w.id);return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-sib-row",children:[(0,${jsxNs}.jsx)("span",{className:"truncate text-muted-foreground",title:lbl,children:lbl}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-sib-bar",children:(0,${jsxNs}.jsx)("span",{style:{display:"block",height:"100%",borderRadius:"999px",width:Math.max(0,Math.min(100,g.remaining))+"%",background:g.tone==="danger"?"#ef4444":g.tone==="warn"?"#f59e0b":"color-mix(in oklab, var(--foreground) 72%, transparent)"}})}),(0,${jsxNs}.jsx)("span",{className:"text-right font-mono font-medium text-foreground",children:g.remaining+"%"})]},w.id||lbl)})]}):null]},prov.instanceId||prov.id||pIdx)})})}
+function __T3ComposerTelemetryStrip({threadRef,threadDetail,usage,providers,providerInstanceId,activeModel,runs,activeThread,isWorking,onCompact,compactDisabled}){const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);const refKey=threadRef&&threadRef.environmentId&&threadRef.threadId?threadRef.environmentId+"::"+threadRef.threadId:"";(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const u1=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));const u2=globalThis.__t3QuotaUi?.subscribeComposerLive?.(k=>{if(!k||!refKey||k===refKey)setTick(x=>x+1)});return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof u1==="function")u1();if(typeof u2==="function")u2()}},[refKey]);(0,${reactNs}.useEffect)(()=>{globalThis.__t3QuotaUi?.setCompactHandler?.(onCompact,Boolean(compactDisabled||isWorking));return()=>globalThis.__t3QuotaUi?.setCompactHandler?.(null,!1)},[onCompact,compactDisabled,isWorking]);const qApi=globalThis.__t3QuotaUi;const live=qApi?.getComposerLive?.(threadRef)||null;const effDetail=live?live.threadDetail:threadDetail;const effUsage=live?live.contextWindow:usage;const effProviders=live?live.providers:providers;const effProvId=live?live.providerInstanceId:providerInstanceId;const effModel=(live&&live.activeModel)||activeModel;const tel=(0,${reactNs}.useMemo)(()=>{if(effDetail&&threadRef&&globalThis.__t3QuotaUi?.publishThreadTelemetry){return globalThis.__t3QuotaUi.publishThreadTelemetry(threadRef,effDetail)}return null},[threadRef,effDetail]);const zh=qApi?qApi.isZh():!0;const hasWins=p=>Boolean(p&&Array.isArray(p.usageLimits?.windows)&&p.usageLimits.windows.some(w=>w&&w.id!=="custom_api"&&Number.isFinite(w.usedPercent))&&!p.usageLimits.unavailable);const isProbeFail=p=>Boolean(p&&p.enabled!==!1&&p.usageLimits?.unavailable?.reason==="probeFailed");const allQuotaProvs=Array.isArray(effProviders)?effProviders.filter(hasWins):[];const orderedProvs=allQuotaProvs.slice().sort((a,b)=>(a.instanceId===effProvId?0:1)-(b.instanceId===effProvId?0:1));const failProvs=Array.isArray(effProviders)?effProviders.filter(p=>isProbeFail(p)&&(p.instanceId===effProvId||/antigravity/i.test(String(p.driverKind||p.driver||p.provider||"")))).sort((a,b)=>(a.instanceId===effProvId?0:1)-(b.instanceId===effProvId?0:1)):[];const multiProv=(orderedProvs.length+failProvs.length)>1;const driverTotals={};const driverSeen={};for(const p of orderedProvs){const dk=String(p.driverKind||p.driver||p.provider||"other");driverTotals[dk]=(driverTotals[dk]||0)+1}const shortNameFor=(dk,p)=>{return /antigravity/i.test(dk)?"AG":/claude/i.test(dk)?"Claude":/codex|openai/i.test(dk)?"Codex":/cursor/i.test(dk)?"Cursor":/grok|xai/i.test(dk)?"Grok":/gemini/i.test(dk)?"Gemini":String(p.displayName||dk).split(/\\s+/)[0].slice(0,8)};const provItems=orderedProvs.map((p,pIdx)=>{const dk=String(p.driverKind||p.driver||p.provider||"other");driverSeen[dk]=(driverSeen[dk]||0)+1;const idx=driverSeen[dk],total=driverTotals[dk];const isCur=p.instanceId===effProvId;const split=qApi?.splitProviderWindows?qApi.splitProviderWindows(p,isCur?effModel:null,multiProv?1:2):{inline:[],sibling:[],overflowCount:0};const base=shortNameFor(dk,p);const pShort=total>1?base+idx:base;return{prov:p,key:p.instanceId||p.id||(dk+":"+pIdx),isCur,dk,pShort,total,topWins:split.inline,overflowCount:split.overflowCount}}).filter(it=>it.topWins.length>0);const failItems=failProvs.map((p,pIdx)=>{const dk=String(p.driverKind||p.driver||p.provider||"other");const diag=qApi?.formatProbeFailure?qApi.formatProbeFailure(p.usageLimits?.unavailable,zh):{shortTag:zh?"读取失败":"failed",title:zh?"配额查询失败":"Quota probe failed",detail:String(p.usageLimits?.unavailable?.message||"")};return{prov:p,key:"fail:"+(p.instanceId||p.id||(dk+":"+pIdx)),pShort:shortNameFor(dk,p),diag}});const cs=effUsage&&qApi?.computeContextSplit?qApi.computeContextSplit(effUsage,tel):{maxTok:effUsage?.maxTokens>0?effUsage.maxTokens:null,usedTok:effUsage?.usedTokens??0,usedPct:Number.isFinite(effUsage?.usedPercentage)?Math.round(effUsage.usedPercentage):null,lt:tel?.latestWithCache||tel?.latest||null,cachedTok:0,uncachedTok:effUsage?.usedTokens??0};const{maxTok,usedTok,usedPct,cachedTok,uncachedTok}=cs;const liveTtft=isWorking&&tel?.latest?.ttftMs!=null?tel.latest.ttftMs:null;if(!effUsage&&provItems.length===0&&failItems.length===0&&liveTtft===null)return null;const openLimits=()=>{try{const raw=window.localStorage.getItem("usage-page-preferences:v1");const pref=raw?JSON.parse(raw):{};pref.tab="limits";window.localStorage.setItem("usage-page-preferences:v1",JSON.stringify(pref))}catch{}const link=document.querySelector('a[href="/usage"], a[href*="/usage"]');if(link)link.click()};const usedShort=effUsage?(qApi?.fmtCompactTok?.(usedTok,!0)||""):"";const maxShort=maxTok?(qApi?.fmtCompactTok?.(maxTok,!0)||""):"";const ctxBtnCls="t3-tel-btn"+(usedPct!==null&&usedPct>=90?" t3-tel-btn-danger":usedPct!==null&&usedPct>=80?" t3-tel-btn-warn":"");return(0,${jsxNs}.jsxs)("div",{"data-slot":"composer-telemetry-strip","data-quota-ui-managed":"true",className:"t3-tel-strip",children:[(0,${jsxNs}.jsxs)("div",{className:"t3-tel-group",children:[effUsage?(0,${jsxNs}.jsxs)("span",{className:ctxBtnCls,style:{cursor:"default"},children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.72},children:zh?"上下文":"Ctx"}),(0,${jsxNs}.jsxs)("span",{className:"t3-tel-mini-bar",children:[maxTok&&cachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-cached",style:{width:Math.min(100,(cachedTok/maxTok)*100)+"%"}}):null,maxTok&&uncachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:Math.min(100,(uncachedTok/maxTok)*100)+"%"}}):null,!maxTok&&usedPct!==null?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:usedPct+"%"}}):null]}),usedShort?(0,${jsxNs}.jsx)("span",{style:{opacity:0.65},children:maxShort?usedShort+"/"+maxShort:usedShort}):null,usedPct!==null?(0,${jsxNs}.jsx)("span",{style:{color:usedPct>=90?"#ef4444":usedPct>=80?"#f59e0b":"var(--v9-fg)",fontWeight:600},children:usedPct+"%"}):null]}):null,liveTtft!==null?(0,${jsxNs}.jsxs)("span",{className:"t3-tel-btn",style:{cursor:"default"},children:[(0,${jsxNs}.jsx)("span",{style:{opacity:0.55},children:"TTFT"}),(0,${jsxNs}.jsx)("span",{children:qApi?.fmtDurationMs?.(liveTtft)})]}):null]}),(0,${jsxNs}.jsxs)("div",{className:"t3-tel-group t3-tel-group-scroll",children:[provItems.map(item=>(0,${jsxNs}.jsxs)("span",{className:"t3-tel-btn",style:{cursor:"default"},title:item.prov.displayName||item.pShort,children:[item.topWins.map((w,idx)=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),tone:"ok",paceTone:"neutral",shortTag:w.label};const displayTag=multiProv?(/antigravity/i.test(item.dk)&&/^(gemini|claude|gpt)/i.test(String(w.label||""))?(item.total>1?item.pShort+" "+g.shortTag:g.shortTag):item.pShort):g.shortTag;return(0,${jsxNs}.jsxs)("span",{className:"inline-flex items-center gap-1",children:[idx>0?(0,${jsxNs}.jsx)("span",{style:{opacity:0.35},children:"·"}):null,(0,${jsxNs}.jsx)(__T3WatchArc,{remaining:g.remaining,tone:g.tone,paceTone:g.paceTone,size:15}),(0,${jsxNs}.jsx)("span",{style:{opacity:0.72},children:displayTag}),(0,${jsxNs}.jsx)("span",{className:g.tone==="danger"?"t3-q-danger":g.tone==="warn"?"t3-q-warn":"",style:{fontWeight:600,color:g.tone==="ok"?"var(--v9-fg)":void 0},children:g.remaining+"%"})]},w.id||idx)}),!multiProv&&item.overflowCount>0?(0,${jsxNs}.jsx)("span",{style:{opacity:0.55},children:"+"+item.overflowCount}):null]},item.key)),failItems.map(item=>(0,${jsxNs}.jsxs)("button",{type:"button",className:"t3-tel-btn t3-tel-btn-warn",title:(item.prov.displayName||item.pShort)+" — "+item.diag.title+"\\n"+item.diag.detail,onClick:openLimits,children:[(0,${jsxNs}.jsx)("span",{children:"⚠"}),(0,${jsxNs}.jsx)("span",{style:{opacity:0.8},children:item.pShort}),(0,${jsxNs}.jsx)("span",{style:{fontWeight:600},children:item.diag.shortTag})]},item.key))]})]})}
+function __T3LedQuotaSidebar(props){const{providerInstanceId,providers,activeModel,model,Fallback}=props;const[now,setNow]=(0,${reactNs}.useState)(()=>Date.now());const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const uMin=globalThis.__t3QuotaUi?.subscribeMinute?.(ts=>setNow(ts));const id=uMin?null:setInterval(()=>setNow(Date.now()),60000);const u=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));return()=>{if(typeof uMin==="function")uMin();if(id)clearInterval(id);if(typeof u==="function")u()}},[]);const qApi=globalThis.__t3QuotaUi;const zh=qApi?qApi.isZh():!0;const hasWins=p=>Boolean(p&&Array.isArray(p.usageLimits?.windows)&&p.usageLimits.windows.some(w=>w&&w.id!=="custom_api"&&Number.isFinite(w.usedPercent))&&!p.usageLimits.unavailable);const isProbeFail=p=>Boolean(p&&p.enabled!==!1&&p.usageLimits?.unavailable?.reason==="probeFailed");const allQuotaProvs=Array.isArray(providers)?providers.filter(hasWins):[];const failProvs=Array.isArray(providers)?providers.filter(isProbeFail).sort((a,b)=>(a.instanceId===providerInstanceId?0:1)-(b.instanceId===providerInstanceId?0:1)):[];if(allQuotaProvs.length===0&&failProvs.length===0)return Fallback?(0,${jsxNs}.jsx)(Fallback,{...props}):null;const orderedProvs=allQuotaProvs.slice().sort((a,b)=>(a.instanceId===providerInstanceId?0:1)-(b.instanceId===providerInstanceId?0:1));const cells=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19];const openLimits=()=>{try{const raw=window.localStorage.getItem("usage-page-preferences:v1");const pref=raw?JSON.parse(raw):{};pref.tab="limits";window.localStorage.setItem("usage-page-preferences:v1",JSON.stringify(pref))}catch{}const link=document.querySelector('a[href="/usage"], a[href*="/usage"]');if(link)link.click()};return(0,${jsxNs}.jsxs)("section",{className:"t3-tel-section","data-thread-details-telemetry":"usage","data-quota-ui-managed":"true",children:[orderedProvs.map((prov,pIdx)=>{const isCur=prov.instanceId===providerInstanceId;const mdl=isCur?(activeModel||model||null):null;const split=qApi?.splitProviderWindows?qApi.splitProviderWindows(prov,mdl,isCur?2:1):{inline:[],sibling:[],all:[]};if(split.all.length===0)return null;const provTitle=prov?.displayName||prov?.driver||"";const mdlShort=mdl?String(mdl).split("/").pop():"";const planLabel=prov?.auth?.label||"";const headerText=mdlShort?provTitle+" · "+mdlShort:provTitle;return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-prov-block",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2 text-xs",children:[(0,${jsxNs}.jsx)("span",{className:"truncate font-semibold text-foreground",title:headerText,children:headerText}),(0,${jsxNs}.jsx)("button",{type:"button",className:"shrink-0 text-2xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors",onClick:openLimits,title:zh?"打开完整配额面板":"Open full limits panel",children:planLabel||(zh?"完整面板":"Limits")})]}),split.inline.map(w=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),used:Math.round(w.usedPercent),resetsInMs:null,timeRemaining:null,tone:"ok",paceTone:"neutral"};const ledCls=g.tone==="danger"?"t3-tel-led-danger":(g.tone==="warn"||g.paceTone==="fast")?"t3-tel-led-warn":g.paceTone==="good"?"t3-tel-led-ok":"t3-tel-led-neutral";const lbl=qApi?.translateWindowLabel?qApi.translateWindowLabel(w.label||w.kind||w.id||""):(w.label||w.id);const resetTxt=g.resetsInMs!==null&&g.resetsInMs>0?(zh?(qApi.fmtDurLong(g.resetsInMs)+"后重置"):("resets in "+qApi.fmtDurLong(g.resetsInMs))):(zh?("已用 "+g.used+"%"):(g.used+"% used"));return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-card",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2",children:[(0,${jsxNs}.jsxs)("div",{className:"flex min-w-0 items-center gap-1.5",children:[(0,${jsxNs}.jsx)(__T3WatchArc,{remaining:g.remaining,tone:g.tone,paceTone:g.paceTone,size:18}),(0,${jsxNs}.jsx)("span",{className:"truncate text-xs font-medium text-foreground",children:lbl})]}),(0,${jsxNs}.jsx)("span",{className:"shrink-0 font-mono text-sm font-semibold "+(g.tone==="danger"?"t3-q-danger":g.tone==="warn"?"t3-q-warn":"text-foreground"),children:g.remaining+"%"})]}),(0,${jsxNs}.jsx)("div",{className:"t3-tel-led-row","aria-hidden":!0,children:cells.map(i=>{const th=i*5,full=g.remaining>=th+5,half=!full&&g.remaining>th;return(0,${jsxNs}.jsx)("span",{className:"t3-tel-led-cell"+(full?" "+ledCls:half?" "+ledCls+" t3-tel-led-half":"")},i)})}),g.timeRemaining!==null?(0,${jsxNs}.jsxs)("div",{className:"t3-tel-pace-track","aria-hidden":!0,children:[(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-bg"}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-fill",style:{width:g.timeRemaining+"%"}}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-pace-needle",style:{left:g.timeRemaining+"%"}})]}):null,(0,${jsxNs}.jsx)("div",{className:"flex items-center justify-between gap-2 text-2xs text-muted-foreground",children:(0,${jsxNs}.jsx)("span",{className:"truncate",children:resetTxt})})]},w.id||lbl)}),split.sibling.length>0?(0,${jsxNs}.jsxs)("div",{className:"mt-1 flex flex-col gap-1.5",children:[(0,${jsxNs}.jsx)("div",{className:"text-2xs text-muted-foreground/80",children:zh?"其他模型配额池":"Other model pools"}),split.sibling.map(w=>{const g=qApi?.computeWindowGauge?.(w,now)||{remaining:Math.round(100-w.usedPercent),tone:"ok"};const lbl=qApi?.translateWindowLabel?qApi.translateWindowLabel(w.label||w.kind||w.id||""):(w.label||w.id);return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-sib-row",children:[(0,${jsxNs}.jsx)("span",{className:"truncate text-muted-foreground",title:lbl,children:lbl}),(0,${jsxNs}.jsx)("span",{className:"t3-tel-sib-bar",children:(0,${jsxNs}.jsx)("span",{style:{display:"block",height:"100%",borderRadius:"999px",width:Math.max(0,Math.min(100,g.remaining))+"%",background:g.tone==="danger"?"#ef4444":g.tone==="warn"?"#f59e0b":"color-mix(in oklab, var(--foreground) 72%, transparent)"}})}),(0,${jsxNs}.jsx)("span",{className:"text-right font-mono font-medium text-foreground",children:g.remaining+"%"})]},w.id||lbl)})]}):null]},prov.instanceId||prov.id||pIdx)}),failProvs.map((prov,pIdx)=>{const provTitle=prov?.displayName||prov?.driver||"";const diag=qApi?.formatProbeFailure?qApi.formatProbeFailure(prov.usageLimits?.unavailable,zh):{title:zh?"配额查询失败":"Quota probe failed",detail:String(prov.usageLimits?.unavailable?.message||"")};return(0,${jsxNs}.jsxs)("div",{className:"t3-tel-prov-block",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2 text-xs",children:[(0,${jsxNs}.jsx)("span",{className:"truncate font-semibold text-foreground",title:provTitle,children:provTitle}),(0,${jsxNs}.jsx)("button",{type:"button",className:"shrink-0 text-2xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors",onClick:openLimits,title:zh?"打开完整配额面板":"Open full limits panel",children:zh?"完整面板":"Limits"})]}),(0,${jsxNs}.jsxs)("div",{className:"t3-tel-card t3-tel-diag-card",children:[(0,${jsxNs}.jsx)("div",{className:"t3-tel-diag-title",children:"⚠ "+diag.title}),(0,${jsxNs}.jsx)("div",{className:"t3-tel-diag-detail",children:diag.detail})]})]},"fail:"+(prov.instanceId||prov.id||pIdx))})]})}
 function __T3ContextBreakdownSidebar({usage,environmentId,threadId}){const[,setTick]=(0,${reactNs}.useState)(0);(0,${reactNs}.useEffect)(()=>{const u1=globalThis.__t3QuotaUi?.subscribe?.(()=>setTick(x=>x+1));const u2=globalThis.__t3QuotaUi?.subscribeTelemetry?.(()=>setTick(x=>x+1));const u3=globalThis.__t3QuotaUi?.subscribeCompact?.(()=>setTick(x=>x+1));return()=>{if(typeof u1==="function")u1();if(typeof u2==="function")u2();if(typeof u3==="function")u3()}},[]);if(!usage)return null;const qApi=globalThis.__t3QuotaUi;const zh=qApi?qApi.isZh():!0;const tel=qApi?.getThreadTelemetry?.(environmentId,threadId)||null;const cState=qApi?.getCompactState?.()||{available:!1,disabled:!0};const cs=qApi?.computeContextSplit?qApi.computeContextSplit(usage,tel):{maxTok:usage.maxTokens>0?usage.maxTokens:null,usedTok:usage.usedTokens||0,usedPct:null,lt:null,cachedTok:0,uncachedTok:usage.usedTokens||0,bufTok:0,freeTok:null,pct:()=>0,fmtPct:()=>""};const{maxTok,usedTok,usedPct,lt,cachedTok,uncachedTok,bufTok,freeTok,pct,fmtPct}=cs;const cachePct=tel?.sessionCacheHitPercent??lt?.cacheHitPercent??null;const latestMiss=lt&&lt.cacheHitPercent!==null?Math.max(0,Math.round(100-lt.cacheHitPercent)):null;const rows=[cachedTok>0?{cls:"t3-tel-ctx-seg-cached",lbl:zh?"已缓存上下文":"Cached context",val:qApi?.fmtCompactTok?.(cachedTok,!0),p:fmtPct(cachedTok)}:null,uncachedTok>0?{cls:"t3-tel-ctx-seg-uncached",lbl:zh?"未缓存上下文":"Uncached context",val:qApi?.fmtCompactTok?.(uncachedTok,!0),p:fmtPct(uncachedTok)}:null,bufTok>0?{cls:"t3-tel-ctx-seg-buf",lbl:zh?"自动压缩缓冲":"Autocompact buffer",val:qApi?.fmtCompactTok?.(bufTok,!0),p:fmtPct(bufTok)}:null,freeTok!==null?{cls:"",lbl:zh?"剩余空间":"Free space",val:qApi?.fmtCompactTok?.(freeTok,!0),p:fmtPct(freeTok)}:null].filter(Boolean);return(0,${jsxNs}.jsxs)("section",{className:"t3-tel-section","data-thread-details-telemetry":"context","data-quota-ui-managed":"true",children:[(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2",children:[(0,${jsxNs}.jsx)("span",{className:"text-xs font-medium text-muted-foreground",children:zh?"上下文":"Context"}),cState.available?(0,${jsxNs}.jsx)("button",{type:"button",className:"t3-ctx-compact-btn"+(usedPct>=90?" is-danger":usedPct>=80?" is-urgent":""),disabled:cState.disabled,title:cState.disabled?(zh?"当前正在生成或暂不可压缩":"Unavailable while running"):(zh?"立即压缩当前会话上下文":"Compact current thread context"),onClick:()=>qApi?.triggerCompact?.(),children:zh?"一键压缩":"Compact"}):null]}),(0,${jsxNs}.jsxs)("div",{className:"flex items-baseline justify-between gap-2",children:[(0,${jsxNs}.jsx)("span",{className:"text-sm font-semibold "+(usedPct>=90?"t3-q-danger":usedPct>=80?"t3-q-warn":"text-foreground"),children:usedPct!==null?(zh?"已用 "+usedPct+"%":usedPct+"% used"):(qApi?.fmtCompactTok?.(usedTok,!0)||"0")}),(0,${jsxNs}.jsx)("span",{className:"font-mono text-xs text-muted-foreground",children:(qApi?.fmtCompactTok?.(usedTok,!0)||"0")+(maxTok?" / "+(qApi?.fmtCompactTok?.(maxTok,!0)||""):"")})]}),(0,${jsxNs}.jsxs)("div",{className:"t3-tel-ctx-bar",children:[cachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-cached",style:{width:pct(cachedTok)+"%"}}):null,uncachedTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-uncached",style:{width:pct(uncachedTok)+"%"}}):null,bufTok>0?(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-seg-buf",style:{width:pct(bufTok)+"%",marginLeft:"auto"}}):null]}),(0,${jsxNs}.jsx)("div",{className:"flex flex-col gap-1",children:rows.map((r,idx)=>(0,${jsxNs}.jsxs)("div",{className:"t3-tel-ctx-row",children:[(0,${jsxNs}.jsx)("span",{className:"t3-tel-ctx-dot "+r.cls,style:r.cls?void 0:{background:"color-mix(in oklab, var(--foreground) 16%, transparent)"}}),(0,${jsxNs}.jsx)("span",{className:"truncate text-muted-foreground",children:r.lbl}),(0,${jsxNs}.jsx)("span",{className:"font-mono text-foreground font-medium",children:r.val}),(0,${jsxNs}.jsx)("span",{className:"font-mono text-muted-foreground text-right",children:r.p})]},idx))}),cachePct!==null?(0,${jsxNs}.jsxs)("div",{className:"flex items-center justify-between gap-2 pt-0.5 text-xs",children:[(0,${jsxNs}.jsx)("span",{className:"text-muted-foreground",children:zh?"提示词缓存":"Prompt cache"}),(0,${jsxNs}.jsxs)("span",{className:"font-mono text-2xs",children:[latestMiss!==null?(0,${jsxNs}.jsx)("span",{style:{color:"#f59e0b"},children:latestMiss+(zh?"% 未命中":"% miss")}):null,latestMiss!==null?(0,${jsxNs}.jsx)("span",{className:"text-muted-foreground/50",children:" · "}):null,(0,${jsxNs}.jsx)("span",{className:"text-muted-foreground",children:(zh?"平均 ":"avg ")+Math.round(cachePct)+"%"})]})]}):null,tel&&(tel.turnCount>0||tel.toolCallCount>0)?(0,${jsxNs}.jsx)("div",{className:"text-2xs text-muted-foreground/80",children:zh?(tel.turnCount+" 轮对话 · "+tel.toolCallCount+" 次工具"+(tel.skillCount>0?" · "+tel.skillCount+" 个技能":"")):(tel.turnCount+" turns · "+tel.toolCallCount+" tools"+(tel.skillCount>0?" · "+tel.skillCount+" skills":""))}) :null]})}`;
 
     const rzHeadMatch = out.match(
@@ -3149,6 +3387,611 @@ function patchPreviewPanelBundle(src) {
 
   out += `\nfunction __T3PreviewPinBtn({onCapture}){const[st,setSt]=(0,${reactNs}.useState)({active:!1,count:0});(0,${reactNs}.useEffect)(()=>{if(!globalThis.__t3QuotaUi?.subscribePreviewPins)return;return globalThis.__t3QuotaUi.subscribePreviewPins(setSt)},[]);const zh=globalThis.__t3QuotaUi?globalThis.__t3QuotaUi.isZh():!0;return(0,${jsxNs}.jsxs)("div",{className:"inline-flex shrink-0 items-center gap-1","data-quota-ui-managed":"true",children:[(0,${jsxNs}.jsx)("button",{type:"button",className:"t3-pin-bar-btn"+(st.active?" active":""),title:zh?"点击在预览页面扎图钉写修改意见":"Drop numbered pins on preview to annotate",onClick:ev=>globalThis.__t3QuotaUi?.togglePreviewPins?.(ev.currentTarget),children:zh?(st.active?"📌 退出批注":"📌 批注"):(st.active?"📌 Exit Pins":"📌 Pins")}),st.active?(0,${jsxNs}.jsx)("button",{type:"button",className:"t3-pin-bar-btn send",disabled:st.count===0,onClick:()=>globalThis.__t3QuotaUi?.sendPreviewPins?.(onCapture),children:zh?"发送 ("+st.count+")":"Send ("+st.count+")"}):null]})}\n`;
   return out;
+}
+
+export async function fetchAntigravityQuotaWithDiagnostics(ctx) {
+  const nowFn = typeof ctx?.nowMs === "function" ? ctx.nowMs : () => Date.now();
+  const safeText = (val, maxLen = 200) => {
+    const cleaned = String(val ?? "")
+      .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+      .replace(/GOCS[P]X-[A-Za-z0-9_-]+/g, "[redacted-secret]")
+      .replace(/\bya29\.[A-Za-z0-9._-]+/g, "[redacted-access-token]")
+      .replace(/\b1\/\/[A-Za-z0-9._-]+/g, "[redacted-refresh-token]")
+      .replace(/\d{10,}-[a-z0-9]{10,}\.apps\.googleusercontent\.com/gi, "[redacted-client-id]")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return cleaned.length > maxLen ? cleaned.slice(0, maxLen - 1) + "…" : cleaned;
+  };
+  const shortErr = (err) => {
+    const name = err?.name && err.name !== "Error" ? err.name : "";
+    const code = err?.cause?.code || err?.code || "";
+    const msg = err?.message || String(err || "unknown error");
+    const parts = [name, code ? "(" + code + ")" : "", msg].filter(Boolean);
+    return safeText(parts.join(" "), 120) || "unknown error";
+  };
+  const emitDiag = (info) => {
+    try {
+      if (typeof ctx?.onDiag === "function") ctx.onDiag(info);
+    } catch {}
+  };
+  const makeUnavailable = (stage, detail, reason = "probeFailed", extra = null) => {
+    const msg = safeText("[agy-quota:" + stage + "] " + (detail || stage), 260) || ("[agy-quota:" + stage + "]");
+    const out = {
+      checkedAt: new Date(nowFn()).toISOString(),
+      windows: [],
+      unavailable: { reason, message: msg },
+    };
+    emitDiag({ ok: false, stage, reason, message: msg, ...(extra || {}) });
+    return out;
+  };
+
+  try {
+    const authType = ctx?.authType;
+    if (authType === "gemini-api-key" || authType === "agent-platform") {
+      return makeUnavailable(
+        "unsupported-auth",
+        "Auth method " + authType + " does not provide Google subscription quota",
+        "unsupported",
+      );
+    }
+    const profDir = ctx?.profileDirectory;
+    if (!profDir) {
+      return makeUnavailable("no-profile-dir", "profileDirectory is missing");
+    }
+    const __fs = ctx?.fs || process.getBuiltinModule("node:fs");
+    const __p = ctx?.path || process.getBuiltinModule("node:path");
+    const __cp = ctx?.cp || process.getBuiltinModule("node:child_process");
+    const __fetch = ctx?.fetchImpl || globalThis.fetch;
+    const __platform = ctx?.platform || process.platform;
+    const __arch = ctx?.arch || process.arch;
+    const caches = ctx?.caches || { tok: null, proj: null, meta: null };
+    const timeoutMs = Number.isFinite(ctx?.timeoutMs) ? ctx.timeoutMs : 8000;
+
+    const isLikelyCid = (id) =>
+      typeof id === "string" && id.trim().length > 25 && id.trim().endsWith(".apps.googleusercontent.com");
+    const isLikelySec = (s) =>
+      typeof s === "string" && s.trim().length >= 16 && s.trim().length <= 128 && !/\s/.test(s.trim());
+    const isStrictBinSec = (s) => typeof s === "string" && s.length === 35 && /^GOCS[P]X-[A-Za-z0-9_-]{28}$/.test(s);
+
+    const acpDir = __p.join(profDir, "antigravity-acp");
+    const tokenPath = __p.join(acpDir, "acp_token.json");
+    const oauthPath = __p.join(acpDir, "antigravity-oauth-token");
+    const srcNotes = [];
+    let tok = null;
+    let oauthParsed = null;
+
+    if (__fs.existsSync(tokenPath)) {
+      try {
+        tok = JSON.parse(__fs.readFileSync(tokenPath, "utf8"));
+        const keys = tok && typeof tok === "object" ? Object.keys(tok).slice(0, 8) : [];
+        srcNotes.push("acp_token.json=ok(keys:" + keys.join(",") + ")");
+      } catch (err) {
+        srcNotes.push("acp_token.json=parse-err(" + shortErr(err) + ")");
+      }
+    } else {
+      srcNotes.push("acp_token.json=missing");
+    }
+
+    let refresh = tok?.refresh_token || tok?.token?.refresh_token || null;
+    let refreshSource = refresh ? "acp_token.json" : "";
+    const tokProjectId = tok?.project_id || tok?.projectId || null;
+
+    if (__fs.existsSync(oauthPath)) {
+      try {
+        oauthParsed = JSON.parse(__fs.readFileSync(oauthPath, "utf8"));
+        const keys = oauthParsed && typeof oauthParsed === "object" ? Object.keys(oauthParsed).slice(0, 8) : [];
+        srcNotes.push("antigravity-oauth-token=ok(keys:" + keys.join(",") + ")");
+        if (!refresh) {
+          refresh = oauthParsed?.token?.refresh_token || oauthParsed?.refresh_token || null;
+          if (refresh) refreshSource = "antigravity-oauth-token";
+        }
+      } catch (err) {
+        srcNotes.push("antigravity-oauth-token=parse-err(" + shortErr(err) + ")");
+      }
+    } else {
+      srcNotes.push("antigravity-oauth-token=missing");
+    }
+
+    if (!refresh && __platform === "darwin" && __cp?.execFileSync) {
+      try {
+        const kc = __cp
+          .execFileSync("security", ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+          })
+          .trim();
+        const jsonStr = kc.startsWith("go-keyring-base64:")
+          ? Buffer.from(kc.slice(18), "base64").toString("utf8")
+          : kc;
+        const parsed = JSON.parse(jsonStr);
+        refresh = parsed?.token?.refresh_token || parsed?.refresh_token || null;
+        if (refresh) refreshSource = "keychain";
+        srcNotes.push(refresh ? "keychain=ok" : "keychain=no-refresh");
+      } catch {
+        srcNotes.push("keychain=unavailable");
+      }
+    }
+
+    if (!refresh) {
+      return makeUnavailable("no-refresh-token", "No OAuth refresh_token (" + srcNotes.join("; ") + ")");
+    }
+
+    const candidates = [];
+    const seenCand = new Set();
+    const addCandidate = (id, s, src) => {
+      if (!isLikelyCid(id) || !isLikelySec(s)) return;
+      const cidTrim = id.trim();
+      const secTrim = s.trim();
+      const key = cidTrim + "::" + secTrim;
+      if (seenCand.has(key)) return;
+      seenCand.add(key);
+      candidates.push({ id: cidTrim, s: secTrim, src });
+    };
+
+    if (caches.meta?.id && caches.meta?.s) {
+      addCandidate(caches.meta.id, caches.meta.s, "cache");
+    }
+    const tokHasClient = isLikelyCid(tok?.client_id) && isLikelySec(tok?.client_secret);
+    if (tokHasClient) addCandidate(tok.client_id, tok.client_secret, "acp_token");
+    if (isLikelyCid(oauthParsed?.client_id) && isLikelySec(oauthParsed?.client_secret)) {
+      addCandidate(oauthParsed.client_id, oauthParsed.client_secret, "oauth_file");
+    }
+
+    let binScanned = false;
+    const binStats = { found: false, cids: 0, secs: 0 };
+    const scanBinaryCandidates = () => {
+      if (binScanned) return;
+      binScanned = true;
+      try {
+        const toolsRoot = ctx?.toolsRoot || __p.resolve(profDir, "../../../..", "tools", "antigravity-acp");
+        const binPaths = [];
+        const seenPath = new Set();
+        const pushBin = (fp) => {
+          if (!fp || seenPath.has(fp)) return;
+          try {
+            if (__fs.existsSync(fp) && __fs.statSync(fp).isFile()) {
+              seenPath.add(fp);
+              binPaths.push(fp);
+            }
+          } catch {}
+        };
+        const platDir = __p.join(toolsRoot, __platform + "-" + __arch);
+        const activeJsonPath = __p.join(platDir, "active.json");
+        try {
+          if (__fs.existsSync(activeJsonPath)) {
+            const act = JSON.parse(__fs.readFileSync(activeJsonPath, "utf8"));
+            if (act?.releaseId) {
+              pushBin(__p.join(platDir, "versions", String(act.releaseId), "antigravity"));
+              pushBin(__p.join(platDir, "versions", String(act.releaseId), "antigravity.exe"));
+            }
+          }
+        } catch {}
+        const stack = [toolsRoot];
+        while (stack.length > 0 && binPaths.length < 4) {
+          const cur = stack.pop();
+          let ents;
+          try {
+            ents = __fs.readdirSync(cur, { withFileTypes: true });
+          } catch {
+            continue;
+          }
+          for (const ent of ents) {
+            const full = __p.join(cur, ent.name);
+            if (ent.isDirectory()) stack.push(full);
+            else if (ent.name === "antigravity" || ent.name === "antigravity.exe") pushBin(full);
+          }
+        }
+        const cidRe = /\d{10,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com/g;
+        const secRe = /GOCS[P]X-[A-Za-z0-9_-]{28}/g;
+        for (const bp of binPaths) {
+          binStats.found = true;
+          const bin = __fs.readFileSync(bp, "latin1");
+          const cidHits = [];
+          const secHits = [];
+          let m;
+          while ((m = cidRe.exec(bin)) !== null) cidHits.push({ val: m[0], idx: m.index });
+          while ((m = secRe.exec(bin)) !== null) {
+            if (isStrictBinSec(m[0])) secHits.push({ val: m[0], idx: m.index });
+          }
+          const uniqCids = [...new Set(cidHits.map((x) => x.val))];
+          const uniqSecs = [...new Set(secHits.map((x) => x.val))];
+          binStats.cids = Math.max(binStats.cids, uniqCids.length);
+          binStats.secs = Math.max(binStats.secs, uniqSecs.length);
+          if (uniqCids.length === 0 || uniqSecs.length === 0) continue;
+
+          // Prioritize non-8843549 client IDs first, then 8843549 as fallback, pairing with nearest secret in binary
+          const orderedCidHits = cidHits.slice().sort((a, b) => {
+            const ap = a.val.startsWith("8843549") ? 1 : 0;
+            const bp2 = b.val.startsWith("8843549") ? 1 : 0;
+            return ap - bp2;
+          });
+          let addedFromBin = 0;
+          for (const ch of orderedCidHits) {
+            if (addedFromBin >= 6) break;
+            let bestSec = null;
+            let bestDist = Infinity;
+            for (const sh of secHits) {
+              const d = Math.abs(sh.idx - ch.idx);
+              if (d < bestDist && d <= 4096) {
+                bestDist = d;
+                bestSec = sh.val;
+              }
+            }
+            if (bestSec) {
+              const beforeLen = candidates.length;
+              addCandidate(ch.val, bestSec, "binary-near");
+              if (candidates.length > beforeLen) addedFromBin += 1;
+            }
+          }
+          // Index-aligned fallback when constants are placed farther apart
+          const orderedUniqCids = uniqCids
+            .filter((x) => !x.startsWith("8843549"))
+            .concat(uniqCids.filter((x) => x.startsWith("8843549")));
+          for (let i = 0; i < Math.min(orderedUniqCids.length, uniqSecs.length) && addedFromBin < 6; i += 1) {
+            const beforeLen = candidates.length;
+            addCandidate(orderedUniqCids[i], uniqSecs[i], "binary-idx");
+            if (candidates.length > beforeLen) addedFromBin += 1;
+          }
+          if (addedFromBin > 0) break;
+        }
+      } catch {}
+    };
+
+    if (candidates.length === 0) scanBinaryCandidates();
+    if (candidates.length === 0) {
+      return makeUnavailable(
+        "no-oauth-client",
+        "refresh_token from " +
+          refreshSource +
+          " but no OAuth client_id/secret found (tokenFileClient=" +
+          (tokHasClient ? "yes" : "no") +
+          ", binFound=" +
+          binStats.found +
+          ", binCids=" +
+          binStats.cids +
+          ", binSecs=" +
+          binStats.secs +
+          ")",
+      );
+    }
+
+    let accessToken = null;
+    if (caches.tok && caches.tok.refresh === refresh && caches.tok.expiresAt > nowFn() + 120000) {
+      accessToken = caches.tok.accessToken;
+    } else {
+      let lastOauthErr = "";
+      let tried = 0;
+      for (let i = 0; i < candidates.length; i += 1) {
+        const cand = candidates[i];
+        tried += 1;
+        let rTok;
+        try {
+          rTok = await __fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              client_id: cand.id,
+              client_secret: cand.s,
+              refresh_token: refresh,
+              grant_type: "refresh_token",
+            }),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        } catch (err) {
+          return makeUnavailable(
+            "oauth-token-network",
+            "POST oauth2.googleapis.com/token failed (" + cand.src + "): " + shortErr(err),
+          );
+        }
+        let jTok = null;
+        try {
+          jTok = await rTok.json();
+        } catch {}
+        if (!rTok.ok) {
+          const errCode = jTok?.error ? String(jTok.error) : "";
+          const errDesc = jTok?.error_description ? String(jTok.error_description) : "";
+          lastOauthErr =
+            "HTTP " + rTok.status + (errCode ? " " + errCode : "") + (errDesc ? ": " + safeText(errDesc, 80) : "") + " (src=" + cand.src + ")";
+          const retryableClient =
+            errCode === "invalid_client" || errCode === "unauthorized_client" || rTok.status === 401;
+          if (retryableClient) {
+            if (i === candidates.length - 1 && !binScanned) scanBinaryCandidates();
+            continue;
+          }
+          return makeUnavailable("oauth-token-http", lastOauthErr);
+        }
+        if (!jTok?.access_token) {
+          const keys = jTok && typeof jTok === "object" ? Object.keys(jTok).slice(0, 6).join(",") : "none";
+          return makeUnavailable("oauth-token-http", "HTTP 200 missing access_token (keys=" + keys + ")");
+        }
+        accessToken = jTok.access_token;
+        caches.tok = {
+          refresh,
+          accessToken,
+          expiresAt: nowFn() + Math.max(300, Number(jTok.expires_in) || 3600) * 1000,
+        };
+        caches.meta = { id: cand.id, s: cand.s };
+        break;
+      }
+      if (!accessToken) {
+        return makeUnavailable(
+          "oauth-token-http",
+          "Token refresh failed across " + tried + " client candidate(s): " + (lastOauthErr || "unknown"),
+        );
+      }
+    }
+
+    const hosts = [
+      { name: "daily-sandbox", url: "https://daily-cloudcode-pa.sandbox.googleapis.com" },
+      { name: "prod", url: "https://cloudcode-pa.googleapis.com" },
+    ];
+    const hdrs = {
+      Authorization: "Bearer " + accessToken,
+      "Content-Type": "application/json",
+      "User-Agent": "antigravity/1.15.8 " + __platform + "/" + __arch,
+    };
+    let fm = null;
+    let fmHost = "";
+    let sawEmpty200 = false;
+    let empty200Keys = [];
+    const hostTraces = [];
+
+    for (const host of hosts) {
+      let lcTrace = "";
+      let fmTrace = "";
+      try {
+        let proj =
+          caches.proj && caches.proj.host === host.url && caches.proj.refresh === refresh
+            ? caches.proj.proj
+            : tokProjectId;
+        if (proj) {
+          lcTrace = caches.proj && caches.proj.host === host.url ? "cached" : "tok";
+        } else {
+          try {
+            const rLc = await __fetch(host.url + "/v1internal:loadCodeAssist", {
+              method: "POST",
+              headers: hdrs,
+              body: JSON.stringify({ metadata: { ideType: "ANTIGRAVITY" } }),
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (rLc.ok) {
+              const lc = await rLc.json().catch(() => null);
+              proj =
+                typeof lc?.cloudaicompanionProject === "string"
+                  ? lc.cloudaicompanionProject
+                  : lc?.cloudaicompanionProject?.id || null;
+              if (proj) caches.proj = { host: host.url, refresh, proj };
+              lcTrace = "200(proj=" + (proj ? "yes" : "no") + ")";
+            } else {
+              lcTrace = "HTTP" + rLc.status;
+            }
+          } catch (err) {
+            lcTrace = "net:" + shortErr(err);
+          }
+        }
+
+        const rFm = await __fetch(host.url + "/v1internal:fetchAvailableModels", {
+          method: "POST",
+          headers: hdrs,
+          body: JSON.stringify(proj ? { project: proj } : {}),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!rFm.ok) {
+          let errHint = "";
+          try {
+            const ej = await rFm.json();
+            errHint = ej?.error?.status || ej?.error?.message || "";
+          } catch {}
+          fmTrace = "HTTP" + rFm.status + (errHint ? "(" + safeText(errHint, 40) + ")" : "");
+          hostTraces.push(host.name + "[lc=" + lcTrace + ",fm=" + fmTrace + "]");
+          continue;
+        }
+        const body = await rFm.json().catch(() => null);
+        const modelCount = body?.models && typeof body.models === "object" ? Object.keys(body.models).length : 0;
+        if (modelCount > 0) {
+          fm = body;
+          fmHost = host.name;
+          fmTrace = "200(models=" + modelCount + ")";
+          hostTraces.push(host.name + "[lc=" + lcTrace + ",fm=" + fmTrace + "]");
+          break;
+        }
+        sawEmpty200 = true;
+        empty200Keys = body && typeof body === "object" ? Object.keys(body).slice(0, 6) : [];
+        fmTrace = "200(models=0)";
+        hostTraces.push(host.name + "[lc=" + lcTrace + ",fm=" + fmTrace + "]");
+      } catch (err) {
+        fmTrace = "net:" + shortErr(err);
+        hostTraces.push(host.name + "[lc=" + (lcTrace || "skip") + ",fm=" + fmTrace + "]");
+      }
+    }
+
+    if (!fm || !fm.models) {
+      if (sawEmpty200) {
+        return makeUnavailable(
+          "empty-models",
+          "fetchAvailableModels returned 0 models (" +
+            hostTraces.join("; ") +
+            (empty200Keys.length ? "; keys=[" + empty200Keys.join(",") + "]" : "") +
+            ")",
+        );
+      }
+      return makeUnavailable("cloudcode-api-error", "Cloud Code API failed (" + hostTraces.join("; ") + ")");
+    }
+
+    const stats = {
+      nonTab: 0,
+      withQuotaInfo: 0,
+      withRemaining: 0,
+      withResetTime: 0,
+      missingRemainingOnly: 0,
+      missingResetOnly: 0,
+      missingBoth: 0,
+    };
+    const sampleSlugs = [];
+    const sampleQuotaKeys = new Set();
+    const parsedItems = [];
+
+    for (const [rawSlug, info] of Object.entries(fm.models)) {
+      const slug = String(rawSlug || "").replace(/^models\//i, "");
+      const low = slug.toLowerCase();
+      if (!low || low.startsWith("tab_")) continue;
+      stats.nonTab += 1;
+      if (sampleSlugs.length < 3) sampleSlugs.push(slug);
+      const qi = info?.quotaInfo || info?.quota_info || null;
+      if (!qi || typeof qi !== "object") continue;
+      stats.withQuotaInfo += 1;
+      for (const k of Object.keys(qi)) {
+        if (sampleQuotaKeys.size < 6) sampleQuotaKeys.add(k);
+      }
+      const rawRem = qi.remainingFraction !== undefined ? qi.remainingFraction : qi.remaining_fraction;
+      const rawReset = qi.resetTime !== undefined ? qi.resetTime : qi.reset_time;
+      const numRem = rawRem !== undefined && rawRem !== null && rawRem !== "" ? Number(rawRem) : NaN;
+      const hasRem = Number.isFinite(numRem);
+      const resetMs = rawReset ? Date.parse(String(rawReset)) : NaN;
+      const hasReset = Number.isFinite(resetMs);
+      if (hasRem) stats.withRemaining += 1;
+      if (hasReset) stats.withResetTime += 1;
+      if (hasRem && !hasReset) stats.missingResetOnly += 1;
+      else if (!hasRem && hasReset) stats.missingRemainingOnly += 1;
+      else if (!hasRem && !hasReset) stats.missingBoth += 1;
+      parsedItems.push({
+        slug,
+        low,
+        displayName: String(info?.displayName || info?.display_name || info?.model || ""),
+        hasRem,
+        rem: hasRem ? Math.max(0, Math.min(1, numRem)) : null,
+        hasReset,
+        resetIso: hasReset ? new Date(resetMs).toISOString() : void 0,
+      });
+    }
+
+    if (stats.withQuotaInfo === 0) {
+      return makeUnavailable(
+        "no-quota-info",
+        "host=" + fmHost + " models=" + stats.nonTab + ": 0 models contain quotaInfo (sample=" + sampleSlugs.join(",") + ")",
+        "probeFailed",
+        { host: fmHost, stats, hostTraces },
+      );
+    }
+
+    // Plan A: if ZERO models returned remainingFraction, do not fabricate 0% — report exact field counts
+    if (stats.withRemaining === 0) {
+      return makeUnavailable(
+        "missing-quota-fields",
+        "host=" +
+          fmHost +
+          " models=" +
+          stats.nonTab +
+          ": quotaInfo=" +
+          stats.withQuotaInfo +
+          ", remainingFraction=0, resetTime=" +
+          stats.withResetTime +
+          " (missingRemainingOnly=" +
+          stats.missingRemainingOnly +
+          ", missingBoth=" +
+          stats.missingBoth +
+          ", keys=[" +
+          [...sampleQuotaKeys].join(",") +
+          "])",
+        "probeFailed",
+        { host: fmHost, stats, hostTraces },
+      );
+    }
+
+    const pickLowest = (entries) => {
+      if (!entries.length) return null;
+      let best = null;
+      for (const item of entries) {
+        const rem = Number(item.rem);
+        if (!Number.isFinite(rem)) continue;
+        if (!best || rem < best.rem) best = item;
+      }
+      return best;
+    };
+
+    const geminiPro = [];
+    const geminiFlash = [];
+    const geminiAll = [];
+    const claudeAll = [];
+    const gptAll = [];
+    const unmatchedSamples = [];
+
+    for (const item of parsedItems) {
+      // Plan A: when response DOES emit remainingFraction on other models, resetTime-only implies proto3 zero-omission (0%)
+      let effRem = item.rem;
+      if (!item.hasRem) {
+        if (!item.hasReset) continue;
+        effRem = 0;
+      }
+      const rec = { slug: item.slug, rem: effRem, resetIso: item.resetIso };
+      const low = item.low;
+      const dispLow = item.displayName.toLowerCase();
+      if (low.startsWith("gemini-") || /\bgemini\b/.test(dispLow)) {
+        geminiAll.push(rec);
+        if (/(?:pro|neon|argon|carbon|hydrogen|ultra)/.test(low + " " + dispLow)) geminiPro.push(rec);
+        else geminiFlash.push(rec);
+      } else if (low.startsWith("claude-") || /\bclaude\b/.test(dispLow)) {
+        claudeAll.push(rec);
+      } else if (low.startsWith("gpt-") || /\bgpt\b/.test(dispLow)) {
+        gptAll.push(rec);
+      } else if (unmatchedSamples.length < 3) {
+        unmatchedSamples.push(item.slug + (item.displayName ? "(" + safeText(item.displayName, 24) + ")" : ""));
+      }
+    }
+
+    const toWin = (id, label, rec) => {
+      const win = {
+        id,
+        kind: "session",
+        label,
+        usedPercent: Math.max(0, Math.min(100, Math.round((1 - rec.rem) * 1000) / 10)),
+        windowDurationMins: 300,
+      };
+      if (rec.resetIso) win.resetsAt = rec.resetIso;
+      return win;
+    };
+
+    const windows = [];
+    const gp = pickLowest(geminiPro);
+    const gf = pickLowest(geminiFlash);
+    if (gp && gf && (Math.abs(gp.rem - gf.rem) > 0.005 || gp.resetIso !== gf.resetIso)) {
+      windows.push(toWin("gemini-pro-session", "Gemini Pro", gp));
+      windows.push(toWin("gemini-flash-session", "Gemini Flash", gf));
+    } else {
+      const ga = pickLowest(geminiAll);
+      if (ga) windows.push(toWin("gemini-session", "Gemini", ga));
+    }
+    const ca = pickLowest(claudeAll);
+    if (ca) windows.push(toWin("claude-session", "Claude", ca));
+    const ga3 = pickLowest(gptAll);
+    if (ga3 && (!ca || Math.abs(ga3.rem - ca.rem) > 0.005 || ga3.resetIso !== ca.resetIso)) {
+      windows.push(toWin("gpt-session", "GPT", ga3));
+    }
+
+    if (windows.length === 0) {
+      return makeUnavailable(
+        "unmatched-model-slugs",
+        "host=" +
+          fmHost +
+          " models=" +
+          stats.nonTab +
+          ": remainingFraction=" +
+          stats.withRemaining +
+          ", 0 matched gemini/claude/gpt (sample=" +
+          unmatchedSamples.join(",") +
+          ")",
+        "probeFailed",
+        { host: fmHost, stats, hostTraces },
+      );
+    }
+
+    const result = { checkedAt: new Date(nowFn()).toISOString(), windows };
+    emitDiag({ ok: true, stage: "ok", host: fmHost, stats, hostTraces, windows });
+    return result;
+  } catch (err) {
+    return makeUnavailable("unexpected-error", shortErr(err));
+  }
 }
 
 function patchServerBundle(src) {
@@ -3448,190 +4291,46 @@ const layerAssetRoute =`;
       /const provider = yield\* makeAntigravityProvider\(settings, \{\s*environment: processEnvironment,/,
       (m) => m.replace("environment: processEnvironment,", "profileDirectory,\n\t\t\tenvironment: processEnvironment,"),
     );
-    const agyQuotaPollerBlock = `	let __t3AgyTokCache = null;
-	let __t3AgyProjCache = null;
-	let __t3AgyMetaCache = null;
+    const __agyFetcherSrc = fetchAntigravityQuotaWithDiagnostics.toString().replace(/^export\s+/, "");
+    const agyQuotaPollerBlock = `	const __t3AgyQuotaCaches = { tok: null, proj: null, meta: null };
 	let __t3AgyLastWindowsSig = "";
-	const __t3FetchAgyQuotaV13 = async () => {
-		try {
-			const profDir = options.profileDirectory;
-			if (!profDir) return null;
-			const __fs = process.getBuiltinModule("node:fs");
-			const __p = process.getBuiltinModule("node:path");
-			const __cp = process.getBuiltinModule("node:child_process");
-			const __isValidSec = (s) => typeof s === "string" && s.length === 35 && /^GOCS[P]X-[A-Za-z0-9_-]{28}$/.test(s);
-			const __isValidCid = (id) => typeof id === "string" && id.endsWith(".apps.googleusercontent.com") && !id.startsWith("8843549");
-			const acpDir = __p.join(profDir, "antigravity-acp");
-			const tokenPath = __p.join(acpDir, "acp_token.json");
-			const oauthPath = __p.join(acpDir, "antigravity-oauth-token");
-			let tok = null;
-			try { if (__fs.existsSync(tokenPath)) tok = JSON.parse(__fs.readFileSync(tokenPath, "utf8")); } catch {}
-			let refresh = tok?.refresh_token || null;
-			let cid = __isValidCid(tok?.client_id) ? tok.client_id : null;
-			let csec = __isValidSec(tok?.client_secret) ? tok.client_secret : null;
-			if (!refresh) {
-				try {
-					if (__fs.existsSync(oauthPath)) {
-						const parsed = JSON.parse(__fs.readFileSync(oauthPath, "utf8"));
-						refresh = parsed?.token?.refresh_token || parsed?.refresh_token || null;
-						if (!cid && __isValidCid(parsed?.client_id)) cid = parsed.client_id;
-						if (!csec && __isValidSec(parsed?.client_secret)) csec = parsed.client_secret;
-					} else if (process.platform === "darwin") {
-						const kc = __cp.execFileSync("security", ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-						const jsonStr = kc.startsWith("go-keyring-base64:") ? Buffer.from(kc.slice(18), "base64").toString("utf8") : kc;
-						const parsed = JSON.parse(jsonStr);
-						refresh = parsed?.token?.refresh_token || parsed?.refresh_token || null;
-					}
-				} catch {}
-			}
-			if (!refresh) return null;
-			if ((!cid || !csec) && __t3AgyMetaCache) { cid = __t3AgyMetaCache.id; csec = __t3AgyMetaCache.s; }
-			if (!cid || !csec) {
-				try {
-					const toolsRoot = __p.resolve(profDir, "../../../..", "tools", "antigravity-acp");
-					const stack = [toolsRoot];
-					while (stack.length > 0 && (!cid || !csec)) {
-						const cur = stack.pop();
-						let ents;
-						try { ents = __fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
-						for (const ent of ents) {
-							const full = __p.join(cur, ent.name);
-							if (ent.isDirectory()) stack.push(full);
-							else if (ent.name === "antigravity") {
-								const bin = __fs.readFileSync(full, "latin1");
-								const cids = [...new Set((bin.match(/\\d{10,}-[a-z0-9]{20,}\\.apps\\.googleusercontent\\.com/g) || []).filter(__isValidCid))];
-								const csecs = [...new Set(bin.match(/GOCS[P]X-[A-Za-z0-9_-]{28}/g) || [])];
-								if (cids.length > 0 && csecs.length > 0) {
-									cid = cids[1] || cids[0];
-									csec = csecs[1] || csecs[0];
-									__t3AgyMetaCache = { id: cid, s: csec };
-									break;
-								}
-							}
-						}
-					}
-				} catch {}
-			}
-			if (!cid || !csec) return null;
-			let accessToken = null;
-			if (__t3AgyTokCache && __t3AgyTokCache.refresh === refresh && __t3AgyTokCache.expiresAt > Date.now() + 120000) {
-				accessToken = __t3AgyTokCache.accessToken;
-			} else {
-				const rTok = await fetch("https://oauth2.googleapis.com/token", {
-					method: "POST",
-					headers: { "Content-Type": "application/x-www-form-urlencoded" },
-					body: new URLSearchParams({ client_id: cid, client_secret: csec, refresh_token: refresh, grant_type: "refresh_token" }),
-					signal: AbortSignal.timeout(8000)
-				});
-				if (!rTok.ok) return null;
-				const jTok = await rTok.json();
-				if (!jTok?.access_token) return null;
-				accessToken = jTok.access_token;
-				__t3AgyTokCache = { refresh, accessToken, expiresAt: Date.now() + Math.max(300, Number(jTok.expires_in) || 3600) * 1000 };
-			}
-			const hosts = ["https://daily-cloudcode-pa.sandbox.googleapis.com", "https://cloudcode-pa.googleapis.com"];
-			const hdrs = { Authorization: "Bearer " + accessToken, "Content-Type": "application/json", "User-Agent": "antigravity/1.15.8 " + process.platform + "/" + process.arch };
-			let fm = null;
-			for (const host of hosts) {
-				try {
-					let proj = (__t3AgyProjCache && __t3AgyProjCache.host === host && __t3AgyProjCache.refresh === refresh) ? __t3AgyProjCache.proj : (tok?.project_id || null);
-					if (!proj) {
-						const rLc = await fetch(host + "/v1internal:loadCodeAssist", {
-							method: "POST",
-							headers: hdrs,
-							body: JSON.stringify({ metadata: { ideType: "ANTIGRAVITY" } }),
-							signal: AbortSignal.timeout(8000)
-						});
-						if (rLc.ok) {
-							const lc = await rLc.json();
-							proj = typeof lc?.cloudaicompanionProject === "string" ? lc.cloudaicompanionProject : (lc?.cloudaicompanionProject?.id || null);
-							if (proj) __t3AgyProjCache = { host, refresh, proj };
-						}
-					}
-					const rFm = await fetch(host + "/v1internal:fetchAvailableModels", {
-						method: "POST",
-						headers: hdrs,
-						body: JSON.stringify(proj ? { project: proj } : {}),
-						signal: AbortSignal.timeout(8000)
-					});
-					if (!rFm.ok) continue;
-					const body = await rFm.json();
-					if (body && body.models && Object.keys(body.models).length > 0) { fm = body; break; }
-				} catch {}
-			}
-			if (!fm || !fm.models) return null;
-			const pickLowest = (entries) => {
-				if (!entries.length) return null;
-				let best = null;
-				for (const item of entries) {
-					const rem = Number(item.rem);
-					if (!Number.isFinite(rem)) continue;
-					if (!best || rem < best.rem) best = item;
-				}
-				return best;
-			};
-			const geminiPro = [];
-			const geminiFlash = [];
-			const geminiAll = [];
-			const claudeAll = [];
-			const gptAll = [];
-			for (const [slug, info] of Object.entries(fm.models)) {
-				const qi = info?.quotaInfo;
-				if (!qi || !qi.resetTime) continue;
-				const rem = Number(qi.remainingFraction);
-				if (!Number.isFinite(rem)) continue;
-				const low = slug.toLowerCase();
-				if (low.startsWith("tab_")) continue;
-				const resetIso = new Date(qi.resetTime).toISOString();
-				const rec = { slug, rem: Math.max(0, Math.min(1, rem)), resetIso };
-				if (low.startsWith("gemini-")) {
-					geminiAll.push(rec);
-					if (/(?:pro|neon|argon|carbon|ultra)/.test(low)) geminiPro.push(rec);
-					else geminiFlash.push(rec);
-				} else if (low.startsWith("claude-")) {
-					claudeAll.push(rec);
-				} else if (low.startsWith("gpt-")) {
-					gptAll.push(rec);
-				}
-			}
-			const toWin = (id, label, rec) => ({
-				id,
-				kind: "session",
-				label,
-				usedPercent: Math.max(0, Math.min(100, Math.round((1 - rec.rem) * 1000) / 10)),
-				resetsAt: rec.resetIso,
-				windowDurationMins: 300
-			});
-			const windows = [];
-			const gp = pickLowest(geminiPro);
-			const gf = pickLowest(geminiFlash);
-			if (gp && gf && (Math.abs(gp.rem - gf.rem) > 0.005 || gp.resetIso !== gf.resetIso)) {
-				windows.push(toWin("gemini-pro-session", "Gemini Pro", gp));
-				windows.push(toWin("gemini-flash-session", "Gemini Flash", gf));
-			} else {
-				const ga = pickLowest(geminiAll);
-				if (ga) windows.push(toWin("gemini-session", "Gemini", ga));
-			}
-			const ca = pickLowest(claudeAll);
-			if (ca) windows.push(toWin("claude-session", "Claude", ca));
-			const ga3 = pickLowest(gptAll);
-			if (ga3 && (!ca || Math.abs(ga3.rem - ca.rem) > 0.005 || ga3.resetIso !== ca.resetIso)) {
-				windows.push(toWin("gpt-session", "GPT", ga3));
-			}
-			if (windows.length === 0) return null;
-			return { checkedAt: new Date().toISOString(), windows };
-		} catch {
-			return null;
-		}
-	};
+	let __t3AgyLastLogSig = "";
+	let __t3AgyFailStreak = 0;
+	const __t3FetchAgyQuotaCore = ${__agyFetcherSrc};
+	const __t3FetchAgyQuotaV13 = () => __t3FetchAgyQuotaCore({
+		profileDirectory: options.profileDirectory,
+		authType: options.auth?.type,
+		caches: __t3AgyQuotaCaches
+	});
 	const __t3ApplyAgyQuotaOnce = get$6(metadata).pipe(
 		flatMap((beforeState) => {
 			if (!settings.enabled || beforeState.draft.auth.status === "unauthenticated") return void_;
 			const beforeRev = beforeState.authRevision;
+			const authStatus = beforeState.draft.auth.status;
 			return promise(() => __t3FetchAgyQuotaV13()).pipe(
 				flatMap((limits) => {
 					if (!limits || !settings.enabled) return void_;
-					const sig = JSON.stringify(limits.windows);
+					const isProbeFail = limits.unavailable?.reason === "probeFailed";
+					const isNoTokBeforeAuth = isProbeFail && authStatus === "unknown" && typeof limits.unavailable?.message === "string" && limits.unavailable.message.startsWith("[agy-quota:no-refresh-token]");
+					if (isNoTokBeforeAuth) return void_;
+					const hadValidWins = Boolean(beforeState.draft.usageLimits && !beforeState.draft.usageLimits.unavailable && Array.isArray(beforeState.draft.usageLimits.windows) && beforeState.draft.usageLimits.windows.length > 0);
+					if (isProbeFail) {
+						__t3AgyFailStreak += 1;
+						const logSig = "fail:" + (limits.unavailable?.message || "");
+						if (logSig !== __t3AgyLastLogSig) {
+							__t3AgyLastLogSig = logSig;
+							try { console.warn("[t3code-quota-ui][antigravity-quota]", limits.unavailable?.message || "probeFailed"); } catch {}
+						}
+						if (hadValidWins && __t3AgyFailStreak < 3) return void_;
+					} else {
+						if (__t3AgyFailStreak > 0 && __t3AgyLastLogSig.startsWith("fail:")) {
+							const okSig = "ok:" + (limits.windows?.length || 0);
+							__t3AgyLastLogSig = okSig;
+							try { console.info("[t3code-quota-ui][antigravity-quota] recovered (" + (limits.windows?.length || 0) + " window(s))"); } catch {}
+						}
+						__t3AgyFailStreak = 0;
+					}
+					const sig = JSON.stringify({ w: limits.windows || [], u: limits.unavailable || null });
 					if (sig === __t3AgyLastWindowsSig) return void_;
 					return update$4(metadata, (state) => {
 						if (state.authRevision !== beforeRev || state.draft.auth.status === "unauthenticated") return state;
@@ -3646,7 +4345,7 @@ const layerAssetRoute =`;
 		}),
 		orElseSucceed(() => void 0)
 	);
-	const __t3AgyQuotaLoop = !settings.enabled || !options.profileDirectory
+	const __t3AgyQuotaLoop = !settings.enabled
 		? void_
 		: forever(__t3ApplyAgyQuotaOnce.pipe(flatMap(() => sleep("60 seconds"))));
 	const managed = yield* makeManagedServerProvider({
@@ -3661,7 +4360,7 @@ const layerAssetRoute =`;
     );
     out = out.replace(
       /const clearAccountMetadata = fn\("AntigravityProvider\.clearAccountMetadata"\)\(function\* \(\) \{([\s\S]{0,600}?)supportsTextGeneration: false/,
-      (m) => m.replace("supportsTextGeneration: false", "supportsTextGeneration: false,\n\t\t\t\tusageLimits: void 0").replace("if (!settings.enabled) return;", "if (!settings.enabled) return;\n\t\t__t3AgyLastWindowsSig = \"\";\n\t\t__t3AgyTokCache = null;\n\t\t__t3AgyProjCache = null;"),
+      (m) => m.replace("supportsTextGeneration: false", "supportsTextGeneration: false,\n\t\t\t\tusageLimits: void 0").replace("if (!settings.enabled) return;", "if (!settings.enabled) return;\n\t\t__t3AgyLastWindowsSig = \"\";\n\t\t__t3AgyLastLogSig = \"\";\n\t\t__t3AgyFailStreak = 0;\n\t\t__t3AgyQuotaCaches.tok = null;\n\t\t__t3AgyQuotaCaches.proj = null;\n\t\t__t3AgyQuotaCaches.meta = null;"),
     );
   }
 
@@ -3776,8 +4475,66 @@ function validatePatchedBundles(replacements, origTexts) {
   }
 }
 
-function main() {
+async function runDiagnoseAntigravity(opts) {
+  const profileDirs = [];
+  if (opts.profile) {
+    profileDirs.push(path.resolve(opts.profile));
+  } else {
+    const agyRoot = path.join(os.homedir(), ".t3", "userdata", "providers", "antigravity");
+    if (fs.existsSync(agyRoot)) {
+      for (const ent of fs.readdirSync(agyRoot, { withFileTypes: true })) {
+        if (ent.isDirectory() && !ent.name.startsWith(".")) {
+          profileDirs.push(path.join(agyRoot, ent.name));
+        }
+      }
+    }
+  }
+  if (profileDirs.length === 0) {
+    console.log("[t3code-quota-ui] No Antigravity profile directories found under ~/.t3/userdata/providers/antigravity");
+    return;
+  }
+  for (const profDir of profileDirs) {
+    let diag = null;
+    const res = await fetchAntigravityQuotaWithDiagnostics({
+      profileDirectory: profDir,
+      fs,
+      path,
+      cp: { execFileSync },
+      onDiag: (d) => {
+        diag = d;
+      },
+    });
+    const label = path.basename(profDir).slice(0, 12);
+    console.log(`[t3code-quota-ui] Antigravity profile: ${label}… (${profDir})`);
+    if (res.unavailable) {
+      console.log(`  status : FAILED (${res.unavailable.reason})`);
+      console.log(`  stage  : ${diag?.stage || "unknown"}`);
+      console.log(`  message: ${res.unavailable.message}`);
+    } else {
+      console.log(`  status : OK (${res.windows.length} window(s), host=${diag?.host || "unknown"})`);
+      for (const w of res.windows) {
+        const rem = Math.round((100 - w.usedPercent) * 10) / 10;
+        console.log(`  window : ${w.id} (${w.label}) -> remaining ${rem}% (used ${w.usedPercent}%)${w.resetsAt ? " resetsAt=" + w.resetsAt : " resetsAt=<omitted>"}`);
+      }
+    }
+    if (diag?.hostTraces?.length) {
+      console.log(`  hosts  : ${diag.hostTraces.join("; ")}`);
+    }
+    if (diag?.stats) {
+      const st = diag.stats;
+      console.log(
+        `  fields : nonTab=${st.nonTab}, quotaInfo=${st.withQuotaInfo}, remainingFraction=${st.withRemaining}, resetTime=${st.withResetTime}, missingRemainingOnly=${st.missingRemainingOnly}, missingResetOnly=${st.missingResetOnly}, missingBoth=${st.missingBoth}`,
+      );
+    }
+  }
+}
+
+async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.diagnoseAgy) {
+    await runDiagnoseAntigravity(opts);
+    return;
+  }
   const appPath = path.resolve(opts.app);
   const asarPath = path.join(appPath, "Contents/Resources/app.asar");
   const plistPath = path.join(appPath, "Contents/Info.plist");
@@ -3865,9 +4622,6 @@ function main() {
   if (getFileNode(header, indexHtmlRel)) {
     const assets = buildInjectedAssets(opts.lang);
     upsertAsarText("apps/server/dist/client/assets/t3-quota-ui-v9.css", assets.cssText, "client-asset");
-    if (assets.v18JsText) {
-      upsertAsarText("apps/server/dist/client/assets/t3-quota-ui-v18.js", assets.v18JsText, "client-asset");
-    }
     upsertAsarText("apps/server/dist/client/assets/t3-quota-ui-runtime.js", assets.runtimeJsText, "client-asset");
     let html = readText(indexHtmlRel);
     html = html.replace(/<!-- T3_QUOTA_UI_START -->[\s\S]*?<!-- T3_QUOTA_UI_END -->\n?/g, "");
@@ -4169,5 +4923,8 @@ const isDirectRun =
   path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
 
 if (isDirectRun) {
-  main();
+  main().catch((err) => {
+    console.error(err?.stack || err?.message || err);
+    process.exitCode = 1;
+  });
 }
